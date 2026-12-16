@@ -117,9 +117,8 @@ if (file) {
   });
   console.log(`ok  giornate giocate: totali ${okP}/${st.length}, gol ${okG}/${st.length}`);
   diff.forEach(d => console.log('    differenza: ' + d));
-  // i gol tornano tutti; i totali tutti tranne quelli noti (vedi regole-calcolo.md)
   assert.strictEqual(okG, st.length, 'gol diversi dal file');
-  assert.ok(st.length - okP <= 1, 'troppi totali diversi dal file');
+  assert.strictEqual(okP, st.length, 'totali diversi dal file');
 }
 
 // ------------------------------------------------------------ l'Excel dei voti

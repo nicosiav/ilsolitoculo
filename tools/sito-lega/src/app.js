@@ -395,7 +395,8 @@
         { et: 'Totale', val: x => n1((x.dati || {}).totale) },
         { et: 'Media', val: x => n1((x.dati || {}).media) },
         { et: 'Premio', val: x => n1((x.dati || {}).premio) },
-        { et: 'Punti', val: x => n1(x.valore) }
+        // i punti della superclassifica: media arrotondata più premio (il valore è il totale)
+        { et: 'Punti', val: x => n1((x.dati || {}).definitivo != null ? x.dati.definitivo : x.valore) }
       ]);
       nota = tipo === 'sfigometro' ? 'Lo sfigometro somma i punteggi degli avversari: più sei in alto, più ti è andata storta.'
         : tipo === 'gol_totali' ? 'Gol realmente segnati dai giocatori in rosa, schierati o no.'

@@ -172,9 +172,8 @@ partita; il caricamento sostituisce il precedente e si può togliere. Serve
 soli voti scritti a mano.
 
 Le regole sono in `src/simula.js`; rifatte sulle 13 giornate giocate del 2026/27
-danno gli stessi gol del file in tutte le 104 righe e lo stesso totale in 103 (la
-104ª è mezzo punto che il file ha in più); voto + bonus sull'Excel della 15ª di
-Serie A ridà i 166 fantavoti del file di lega della 13ª.
+danno gli stessi totali e gli stessi gol del file in tutte le 104 righe; voto +
+bonus sull'Excel della 15ª di Serie A ridà i 166 fantavoti del file di lega della 13ª.
 
 ## Ogni settimana: carica la giornata
 
