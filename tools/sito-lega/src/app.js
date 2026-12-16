@@ -453,10 +453,10 @@
     const succ = S.rounds.filter(x => x.id > sel)[0];
     const inCorso = corr && corr.id === sel && !r.giocata;
     const d3 = dl && dl.r.id === r.id ? dl : null;
-    const corpo = tab ? await formazioniGiornata(r) : d3 && d3.voti
-      ? `<div>${d3.partite.slice().sort((a, b) => a.m.slot - b.m.slot).map(rigaProiezione).join('')}</div>
+    const corpo = tab ? await formazioniGiornata(r) : d3 && d3.vedi
+      ? `<div>${d3.partite.slice().sort((a, b) => a.m.slot - b.m.slot).map(p => p.vedi ? rigaProiezione(p) : rigaAttesa(p)).join('')}</div>
          <p class="small muted" style="margin:0">${puntino}In diretta: ${esc(fonteLive(d3))}. Chi deve ancora giocare conta 6, o il voto che scrivi tu. Tocca una partita per simularla. <a class="linkish" href="#/diretta">Classifica se finisse così ›</a></p>`
-      : d3 ? `${partiteGiornata(r)}<p class="small muted" style="margin:0">${puntino}Giornata cominciata: i risultati provvisori arrivano con i primi voti ufficiali. <a class="linkish" href="#/diretta">Diretta ›</a></p>`
+      : d3 ? `${partiteGiornata(r)}<p class="small muted" style="margin:0">${puntino}Giornata cominciata: i risultati provvisori arrivano con i primi voti ufficiali, o con quelli che scrivi tu in Simula. <a class="linkish" href="#/diretta">Diretta ›</a></p>`
       : partiteGiornata(r);
     return `<div class="stack">
       ${schede('giornata', [{ id: '', et: 'Partite' }, { id: 'formazioni', et: 'Formazioni' }], tab, 'larghe')}
@@ -753,7 +753,7 @@
   }
   const segno = v => (v > 0 ? '+' : v < 0 ? '−' : '') + n1(Math.abs(v));
 
-  async function apriSimula(round, slot) {
+  async function apriSimula(round, slot, opz) {
     const m = S.matches.find(x => x.round === round && x.slot === slot);
     const r = S.rounds.find(x => x.id === round);
     if (!m || !r || !m.casa || !m.fuori) return;
@@ -765,8 +765,8 @@
       m, r, la: ln.find(x => x.team_id === m.casa) || null, lb: ln.find(x => x.team_id === m.fuori) || null, vl,
       uff: new Map(vl.righe.map(x => [x.player_id, x])), giocate: new Set(((vl.meta && vl.meta.squadre) || []).map(K)),
       mem: simMemoria(r.serie_a), calcolato: false,
-      // si parte dall'avversario: è la formazione che si vuole guardare
-      lato: mia && m.casa === S.team.id ? 'fuori' : 'casa'
+      // si parte dall'avversario: è la formazione che si vuole guardare (o dal giocatore toccato)
+      lato: opz && opz.lato ? opz.lato : mia && m.casa === S.team.id ? 'fuori' : 'casa'
     };
     const fonte = vl.meta
       ? `Voti ufficiali caricati ${esc(quando(vl.meta.caricati_at))}: ${(vl.meta.squadre || []).length} squadre di Serie A hanno già giocato. Fonte: <a href="https://www.fantacalcio.it/voti-fantacalcio-serie-a" target="_blank" rel="noopener">Fantacalcio.it</a>.`
@@ -783,7 +783,7 @@
         <div class="chips sq-sel" role="group" aria-label="Squadra" style="--col:2;grid-template-columns:repeat(2,minmax(0,1fr))">${chip('casa', m.casa)}${chip('fuori', m.fuori)}</div>
         <div class="sim-pan" data-sim-pan="casa"${sim.lato === 'casa' ? '' : ' hidden'}>${pannelloSim(sim.la, sim, 'casa')}</div>
         <div class="sim-pan" data-sim-pan="fuori"${sim.lato === 'fuori' ? '' : ' hidden'}>${pannelloSim(sim.lb, sim, 'fuori')}</div>
-        <p class="small muted" style="margin:10px 0 0">Scrivi il fantavoto di chi deve ancora giocare (voto più bonus e malus), oppure «s.v.» se non gioca. Chi lasci vuoto prende il 6 politico. I voti ufficiali non si cambiano. Quello che scrivi resta solo su questo dispositivo e nessun altro lo vede.</p>
+        <p class="small muted" style="margin:10px 0 0">Scrivi il fantavoto di chi deve ancora giocare (voto più bonus e malus), oppure «s.v.» se non gioca. Chi lasci vuoto prende il 6 politico. I voti ufficiali non si cambiano. ${DIRETTA ? 'Quello che scrivi conta anche nella diretta (riquadro della Home, Diretta, Giornata e La sfida), ma ' : 'Quello che scrivi '}resta solo su questo dispositivo e nessun altro lo vede.</p>
         <p class="small muted" style="margin:6px 0 0">${fonte}</p>
       </div>
       <div class="sheet-f"><button type="button" class="btn btn-ghost" data-act="close">Chiudi</button><button type="button" class="btn btn-ghost" data-sim-azzera>Azzera</button><button type="button" class="btn btn-primary" data-sim-go>Simula punteggio</button></div>`);
@@ -820,6 +820,7 @@
         el.querySelectorAll('[data-sim-fv]').forEach(i => { i.value = ''; i.disabled = false; i.removeAttribute('aria-invalid'); cambiatoSim(el, i.dataset.simFv, true); });
         el.querySelectorAll('[data-sim-sv]').forEach(b => b.setAttribute('aria-pressed', 'false'));
         const c = el.querySelector('[data-sim-campo]'); if (c) c.checked = true;
+        direttaCambiata();
         mostraEsitoSim(el);
         toast('Voti tuoi azzerati');
       }
@@ -839,9 +840,22 @@
       if (!c) return;
       if (c.checked) delete sim.mem.campo[m.round + ':' + m.slot]; else sim.mem.campo[m.round + ':' + m.slot] = false;
       simSalva(sim.mem);
+      direttaCambiata();
       mostraEsitoSim(el);
     });
     mostraEsitoSim(el);
+    // aperta da La sfida: la riga del giocatore toccato, pronta per il voto
+    if (opz && opz.focus) {
+      const l = sim.lato === 'casa' ? sim.la : sim.lb;
+      const x = l && (l.lineup_slots || []).find(y => y.player_id === opz.focus);
+      const riga = x && el.querySelector(`.sim-r[data-lato="${sim.lato}"][data-pos="${x.pos}"]`);
+      if (riga) {
+        riga.classList.add('lv-qui');
+        riga.scrollIntoView({ block: 'center' });
+        const inp = riga.querySelector('[data-sim-fv]');
+        if (inp && !inp.disabled) inp.focus({ preventScroll: true });
+      }
+    }
   }
 
   // un voto cambiato: si salva, si aggiorna la riga e, se c'è, il risultato
@@ -849,6 +863,7 @@
     const sim = S.sim;
     if (!sim) return;
     simSalva(sim.mem);
+    direttaCambiata();
     el.querySelectorAll('[data-sim-fv="' + id + '"], [data-sim-sv="' + id + '"]').forEach(x => {
       const riga = x.closest('.sim-r');
       const l = riga.dataset.lato === 'casa' ? sim.la : sim.lb;
@@ -928,31 +943,65 @@
   const DIRETTA = (() => { try { const v = new URLSearchParams(location.search).get('sim'); return v !== null && v !== '0'; } catch (e) { return false; } })();
   const avviata = () => !!(window.Schiera && Schiera.pronta() && Schiera.avviata && Schiera.avviata());
 
-  // tutte le partite della giornata in corso calcolate come nella simulazione: voti
-  // ufficiali, poi i voti scritti da chi guarda, poi 6 politico
-  async function proiezione() {
+  // Diretta e simulazione sono la stessa cosa: tutte le partite della giornata in corso
+  // calcolate con i voti ufficiali, poi quelli che chi guarda ha scritto nella
+  // simulazione (solo su questo dispositivo), poi il 6 politico. Formazioni e voti
+  // ufficiali stanno in cache; il calcolo si rifà ogni volta, così un voto scritto nella
+  // simulazione si vede subito nel riquadro, nel pulsante, in Diretta, Giornata e Sfida.
+  async function datiDiretta() {
     const r = roundCorrente();
     if (!simulabile(r) || !avviata()) return null;
     const [ln, vl] = await Promise.all([salvate(r.serie_a), votiLive(r.serie_a)]);
-    const voti = !!(vl.meta && (vl.meta.squadre || []).length);
+    return { r, ln, vl, voti: !!(vl.meta && (vl.meta.squadre || []).length) };
+  }
+  function calcolaDiretta(x) {
+    const { r, ln, vl } = x;
     const K = window.Fantacalcio.chiave;
-    const base = { uff: new Map(vl.righe.map(x => [x.player_id, x])), giocate: new Set(((vl.meta && vl.meta.squadre) || []).map(K)), mem: simMemoria(r.serie_a) };
+    const mem = simMemoria(r.serie_a);
+    const base = { uff: new Map(vl.righe.map(v => [v.player_id, v])), giocate: new Set(((vl.meta && vl.meta.squadre) || []).map(K)), mem };
+    const tipi = (l, sim, fino) => !l ? [] : (l.lineup_slots || []).filter(y => y.pos <= fino).map(y => votoSim(y.player_id, (y.players || {}).club, sim).tipo);
     const partite = S.matches.filter(m => m.round === r.id && m.casa && m.fuori).map(m => {
-      const sim = Object.assign({ m, r, la: ln.find(x => x.team_id === m.casa) || null, lb: ln.find(x => x.team_id === m.fuori) || null }, base);
-      const uff = l => !l ? 0 : (l.lineup_slots || []).filter(x => x.pos <= 11 && /^uff/.test(votoSim(x.player_id, (x.players || {}).club, sim).tipo)).length;
-      return { m, sim, res: calcolaSim(sim), uffCasa: uff(sim.la), uffFuori: uff(sim.lb), mia: !!(S.team && (m.casa === S.team.id || m.fuori === S.team.id)) };
+      const sim = Object.assign({ m, r, la: ln.find(y => y.team_id === m.casa) || null, lb: ln.find(y => y.team_id === m.fuori) || null }, base);
+      const n = (l, fino, re) => tipi(l, sim, fino).filter(t => re.test(t)).length;
+      const p = { m, sim, res: calcolaSim(sim), mia: !!(S.team && (m.casa === S.team.id || m.fuori === S.team.id)),
+        uffCasa: n(sim.la, 11, /^uff/), uffFuori: n(sim.lb, 11, /^uff/),
+        tuoiCasa: n(sim.la, 11, /^tuo/), tuoiFuori: n(sim.lb, 11, /^tuo/),
+        tuoi: n(sim.la, 99, /^tuo/) + n(sim.lb, 99, /^tuo/) };
+      // il risultato si mostra quando c'è almeno un voto vero o scritto: tutti 6 non dice niente
+      p.vedi = x.voti || p.tuoi > 0;
+      return p;
     });
     partite.sort((a, b) => (b.mia ? 1 : 0) - (a.mia ? 1 : 0));
-    return { r, vl, voti, partite, mia: partite.find(p => p.mia) || null };
+    const tuoi = Object.keys(mem.voti).length + Object.keys(mem.campo).length;
+    return { r, vl, voti: x.voti, partite, mia: partite.find(p => p.mia) || null, tuoi, scritti: Object.keys(mem.voti).length, vedi: x.voti || partite.some(p => p.tuoi > 0) };
   }
+  const direttaOra = () => S.cache.diretta ? calcolaDiretta(S.cache.diretta) : null;
   // in cache solo quando c'è: prima del fischio si riprova a ogni giro (non costa niente)
   async function diretta() {
     if (!DIRETTA) return null;
-    if (S.cache.diretta) return S.cache.diretta;
-    const v = await proiezione();
-    if (v) S.cache.diretta = v;
-    return v;
+    if (!S.cache.diretta) { const v = await datiDiretta(); if (v) S.cache.diretta = v; }
+    return direttaOra();
   }
+  // un voto scritto o tolto nella simulazione: si aggiornano subito i pezzi fissi, la
+  // pagina sotto quando si chiude la simulazione
+  let tDiretta = 0, ridisegnaDopo = false;
+  function direttaCambiata() {
+    if (!S.cache.diretta) return;
+    clearTimeout(tDiretta);
+    tDiretta = setTimeout(() => { mostraBox(); fabDiretta(); sfidaTop(); }, 200);
+    ridisegnaDopo = true;
+  }
+  async function ridisegnaVista() {
+    const sez = SEZIONI.find(x => x.id === S.sezione) || SEZIONI[0];
+    if (!sez.vista) return;
+    const y = window.scrollY;
+    try { $('#view').innerHTML = await sez.vista(); collegaGrafici(); window.scrollTo(0, y); } catch (e) { console.error(e); }
+    mostraBox(); fabDiretta();
+  }
+  const sottoSim = () => { if (ridisegnaDopo) { ridisegnaDopo = false; ridisegnaVista(); } };
+  const nVoti = n => n === 1 ? '1 voto tuo' : n + ' voti tuoi';
+  // "definitivi 10/11 e 7/11 · 3 voti tuoi · gli altri 6"
+  const fonteP = p => [p.uffCasa + p.uffFuori ? `definitivi ${p.uffCasa}/11 e ${p.uffFuori}/11` : '', p.tuoi ? nVoti(p.tuoi) : '', 'gli altri 6'].filter(Boolean).join(' · ');
   const dSim = p => `data-sim="${p.m.round}:${p.m.slot}"`;
   const puntino = '<i class="lv-dot" aria-hidden="true"></i>';
   // "6 squadre di Serie A su 20 · voti delle 15:02"
@@ -961,16 +1010,18 @@
   const risultato = p => `${p.res.casa.gol}<span aria-hidden="true">–</span>${p.res.fuori.gol}`;
   function tabelloneLive(p, d) {
     const c = p.res.casa, f = p.res.fuori;
+    // sotto il nome: quanti titolari hanno il voto ufficiale e quanti quello scritto da te
+    const q = (u, t) => (d.voti ? `<small>${u}/11 definitivi</small>` : '') + (t ? `<small class="tuoi">${t} tuoi</small>` : '');
     return `<div class="lv-score">
-      <span class="t">${esc(teamName(p.m.casa))}${d.voti ? `<small>${p.uffCasa}/11 definitivi</small>` : ''}</span>
-      <span class="ris">${d.voti ? `<b>${c.gol}<i>–</i>${f.gol}</b><small>${n1(c.totale)} · ${n1(f.totale)}</small>` : '<b class="vs">vs</b>'}</span>
-      <span class="t a">${esc(teamName(p.m.fuori))}${d.voti ? `<small>${p.uffFuori}/11 definitivi</small>` : ''}</span></div>`;
+      <span class="t">${esc(teamName(p.m.casa))}${q(p.uffCasa, p.tuoiCasa)}</span>
+      <span class="ris">${p.vedi ? `<b>${c.gol}<i>–</i>${f.gol}</b><small>${n1(c.totale)} · ${n1(f.totale)}</small>` : '<b class="vs">vs</b>'}</span>
+      <span class="t a">${esc(teamName(p.m.fuori))}${q(p.uffFuori, p.tuoiFuori)}</span></div>`;
   }
 
   // il riquadro verde in diretta: sopra la tua partita (→ Diretta), sotto Schiera con il
   // conto alla rovescia, che durante la giornata serve ancora a chi deve cambiare qualcuno
   function boxDiretta() {
-    const d = S.cache.diretta;
+    const d = direttaOra();
     if (!d) return '';
     const p = d.mia;
     const sc = window.Schiera && Schiera.pronta() ? Schiera.scadenza() : { fase: 'nessuna' };
@@ -978,8 +1029,8 @@
     const fare = daSchierare();
     const top = `<span class="lb-top">${puntino}In diretta · giornata ${d.r.id}<span class="lb-go">Diretta ›</span></span>`;
     const main = !p ? `${top}<span class="lb-sub">Segui tutte le partite della giornata</span>`
-      : d.voti ? `${top}<span class="lb-big"><span>${esc(teamName(p.m.casa))}</span><b>${p.res.casa.gol}–${p.res.fuori.gol}</b><span>${esc(teamName(p.m.fuori))}</span></span>
-          <span class="lb-sub">${n1(p.res.casa.totale)} · ${n1(p.res.fuori.totale)} · titolari definitivi ${p.uffCasa}/11 e ${p.uffFuori}/11, gli altri contano 6</span>`
+      : p.vedi ? `${top}<span class="lb-big"><span>${esc(teamName(p.m.casa))}</span><b>${p.res.casa.gol}–${p.res.fuori.gol}</b><span>${esc(teamName(p.m.fuori))}</span></span>
+          <span class="lb-sub">${n1(p.res.casa.totale)} · ${n1(p.res.fuori.totale)} · ${esc(fonteP(p))}</span>`
       : `${top}<span class="lb-big"><span>${esc(teamName(p.m.casa))}</span><b class="vs">vs</b><span>${esc(teamName(p.m.fuori))}</span></span>
           <span class="lb-sub">In attesa dei primi voti ufficiali</span>`;
     const piede = fare ? `<b>⚠ ${Schiera.daRifare && Schiera.daRifare() ? 'Formazione da rifare' : 'Formazione non salvata'}</b>`
@@ -1003,7 +1054,9 @@
     const u = ultima();
     const camp = u ? (await classifiche('campionato')).filter(x => x.round === u.id) : [];
     const punti = new Map(camp.map(x => [x.team_id, { prima: +x.valore, pos: x.pos, dr: nz((x.dati || {}).dr) }]));
-    d.partite.forEach(p => {
+    // le partite ancora senza nessun voto (tutti 6) non spostano la classifica
+    const contate = d.partite.filter(p => p.vedi);
+    contate.forEach(p => {
       const c = p.res.casa.gol, f = p.res.fuori.gol;
       const a = punti.get(p.m.casa), b = punti.get(p.m.fuori);
       if (a) { a.ora = a.prima + (c > f ? 3 : c === f ? 1 : 0); a.dr2 = a.dr + c - f; }
@@ -1016,18 +1069,19 @@
         <div class="sec-h"><h2>${puntino}La tua partita</h2><span>giornata ${d.r.id} · ${d.r.serie_a}ª di Serie A</span></div>
         ${tabelloneLive(mia, d)}
         <div class="lv-azioni"><button type="button" class="btn btn-primary" ${dSim(mia)}>Simula</button><button type="button" class="btn" data-vai="schiera">Voti per giocatore</button></div>
-        <p class="small muted" style="margin:0">${d.voti ? esc(fonteLive(d)) + '. Chi non ha ancora giocato conta 6, o il voto che scrivi tu nella simulazione.' : 'Nessun voto ufficiale ancora: per ora contano tutti 6. Nella simulazione puoi già scrivere i voti che pensi.'}</p>
+        <p class="small muted" style="margin:0">${d.voti ? esc(fonteLive(d)) + '.' : 'Nessun voto ufficiale ancora.'} Contano i voti ufficiali, poi quelli che scrivi tu in Simula, poi il 6 politico. I tuoi voti valgono in tutta la diretta, solo per te.</p>
+        ${d.tuoi ? `<p class="small lv-tuoi">${d.scritti ? esc(nVoti(d.scritti)) + ' in questa giornata' : 'Hai cambiato il fattore campo'} · <button type="button" class="linkish" data-sim-togli>Torna ai soli voti ufficiali</button></p>` : ''}
       </div>` : ''}
       <div class="card">
         <div class="sec-h"><h3>${mia ? 'Le altre partite' : 'Le partite'}</h3><span>tocca per simulare</span></div>
-        <div>${(mia ? altre : d.partite).map(p => d.voti ? rigaProiezione(p) : rigaAttesa(p)).join('')}</div>
+        <div>${(mia ? altre : d.partite).map(p => p.vedi ? rigaProiezione(p) : rigaAttesa(p)).join('')}</div>
       </div>
       <div class="card">
-        <div class="sec-h"><h3>Se finisse così</h3><span>classifica dopo la ${d.r.id}ª</span></div>
-        ${d.voti && prov.length ? `<div class="scroll-x"><table class="tbl"><thead><tr><th></th><th class="l">Squadra</th><th>P.ti</th><th></th></tr></thead><tbody>
+        <div class="sec-h"><h3>Se finisse così</h3><span>classifica dopo la ${d.r.id}ª${d.tuoi ? ', con i tuoi voti' : ''}</span></div>
+        ${d.vedi && prov.length ? `<div class="scroll-x"><table class="tbl"><thead><tr><th></th><th class="l">Squadra</th><th>P.ti</th><th></th></tr></thead><tbody>
           ${prov.map((x, i) => { const mv = x.pos - (i + 1); return `<tr class="${isMe(x.id) ? 'me' : ''}"><td class="pos">${i + 1}</td><td class="l nm">${esc(teamName(x.id))}</td><td>${n1(x.ora != null ? x.ora : x.prima)}</td>
             <td class="lv-mv ${mv > 0 ? 'su' : mv < 0 ? 'giu' : ''}">${mv > 0 ? '▲' + mv : mv < 0 ? '▼' + (-mv) : '='}</td></tr>`; }).join('')}
-        </tbody></table></div>` : '<p class="empty">La classifica provvisoria compare con i primi voti ufficiali.</p>'}
+        </tbody></table></div>${contate.length < d.partite.length ? `<p class="small muted" style="margin:0">Contano ${contate.length === 1 ? 'la partita' : 'le ' + contate.length + ' partite'} con almeno un voto; le altre per ora non spostano niente.</p>` : ''}` : '<p class="empty">La classifica provvisoria compare con i primi voti, ufficiali o scritti da te in Simula.</p>'}
       </div>
     </div>`;
   }
@@ -1038,11 +1092,12 @@
         <span class="t">${esc(teamName(p.m.casa))}</span>
         <span class="ris"><span class="score proj">${risultato(p)}</span><span class="pts">${n1(p.res.casa.totale)} · ${n1(p.res.fuori.totale)}</span></span>
         <span class="t a">${esc(teamName(p.m.fuori))}</span></button>
-      <span class="lv-meta">${puntino}${p.uffCasa}/11 · ${p.uffFuori}/11 definitivi <button type="button" class="linkish" ${dSim(p)}>Simula ›</button></span></div>`;
+      <span class="lv-meta">${puntino}${p.uffCasa}/11 · ${p.uffFuori}/11 definitivi${p.tuoi ? ` · <b class="lv-t">${esc(nVoti(p.tuoi))}</b>` : ''} <button type="button" class="linkish" ${dSim(p)}>Simula ›</button></span></div>`;
   }
   function rigaAttesa(p) {
     return `<div class="lv-row"><button type="button" class="match lv-match" ${dSim(p)}>
-        <span class="t">${esc(teamName(p.m.casa))}</span><span class="ris"><span class="score">vs</span></span><span class="t a">${esc(teamName(p.m.fuori))}</span></button></div>`;
+        <span class="t">${esc(teamName(p.m.casa))}</span><span class="ris"><span class="score">vs</span></span><span class="t a">${esc(teamName(p.m.fuori))}</span></button>
+      <span class="lv-meta"><button type="button" class="linkish" ${dSim(p)}>Scrivi i voti ›</button></span></div>`;
   }
 
   // al telefono: il pulsante che porta alla Diretta da ogni pagina, tranne Schiera e la
@@ -1051,7 +1106,7 @@
   let boxInVista = false, rifY = 0;
   function fabDiretta() {
     let b = document.getElementById('simFab');
-    const d = S.cache.diretta;
+    const d = direttaOra();
     const vedi = !!d && !['schiera', 'diretta'].includes(S.sezione) && !(S.sezione === '' && boxInVista);
     if (!vedi) { if (b) b.hidden = true; return; }
     if (!b) {
@@ -1060,8 +1115,8 @@
     }
     const p = d.mia;
     b.hidden = false;
-    b.innerHTML = `${puntino}<span>${p && d.voti ? `<b>${p.res.casa.gol}–${p.res.fuori.gol}</b>` : ''}<small>Diretta</small></span>`;
-    b.setAttribute('aria-label', 'Diretta della giornata' + (p && d.voti ? ': la tua partita ' + p.res.casa.gol + ' a ' + p.res.fuori.gol : ''));
+    b.innerHTML = `${puntino}<span>${p && p.vedi ? `<b>${p.res.casa.gol}–${p.res.fuori.gol}</b>` : ''}<small>Diretta</small></span>`;
+    b.setAttribute('aria-label', 'Diretta della giornata' + (p && p.vedi ? ': la tua partita ' + p.res.casa.gol + ' a ' + p.res.fuori.gol : ''));
   }
   window.addEventListener('scroll', () => {
     const b = document.getElementById('simFab');
@@ -1080,7 +1135,7 @@
   // formazione è da salvare o da rifare; poi resta la scheda scelta.
   function sfidaTop() {
     let el = document.getElementById('sfidaTop');
-    const d = S.cache.diretta;
+    const d = direttaOra();
     const vedi = !!d && !!d.mia && S.sezione === 'schiera';
     const app = document.getElementById('app');
     if (!vedi) { if (el) el.hidden = true; return; }
@@ -1088,19 +1143,20 @@
     if (!el) return;
     const tab = S.sfidaTab || (daSchierare() ? 'form' : 'sfida');
     const p = d.mia, io = S.team && p.m.casa === S.team.id ? 'casa' : 'fuori', lui = io === 'casa' ? 'fuori' : 'casa';
-    const lista = l => !l ? '<p class="empty">Non ha salvato la formazione.</p>' : `<div class="plist">${(l.lineup_slots || []).filter(x => x.pos <= 11).sort((a, b) => a.pos - b.pos).map(x => {
+    // ogni giocatore si tocca: si apre la simulazione su di lui, per scrivergli il voto
+    const lista = (l, lato) => !l ? '<p class="empty">Non ha salvato la formazione.</p>' : `<div class="plist">${(l.lineup_slots || []).filter(x => x.pos <= 11).sort((a, b) => a.pos - b.pos).map(x => {
       const pl = x.players || {}, v = votoSim(x.player_id, pl.club, p.sim);
-      return `<div class="prow fr lv-${v.tipo}"><span class="badge" data-r="${esc(pl.role || '')}">${esc(pl.role || '·')}</span><span class="who"><b>${esc(pl.name || '—')}</b></span><span class="val"><b>${v.fv != null ? n1(v.fv) : 's.v.'}</b></span></div>`;
+      return `<div class="prow fr lv-${v.tipo}" role="button" tabindex="0" data-sim-gioc="${esc(x.player_id)}" data-lato="${lato}" aria-label="${esc((pl.name || '') + ': ' + v.testo)}"><span class="badge" data-r="${esc(pl.role || '')}">${esc(pl.role || '·')}</span><span class="who"><b>${esc(pl.name || '—')}</b></span><span class="val"><b>${v.fv != null ? n1(v.fv) : 's.v.'}</b></span></div>`;
     }).join('')}</div>`;
     el.hidden = false;
     el.innerHTML = `<nav class="chips schede larghe" aria-label="Schiera"><button type="button" class="chip" data-sfida="form" aria-pressed="${tab === 'form'}">La formazione</button>
         <button type="button" class="chip" data-sfida="sfida" aria-pressed="${tab === 'sfida'}">${puntino}La sfida</button></nav>
       ${tab === 'sfida' ? `<div class="card lv-card">
         ${tabelloneLive(p, d)}
-        <div class="lv-duo"><div><div class="group-h">${esc(teamName(p.m[io]))}</div>${lista(io === 'casa' ? p.sim.la : p.sim.lb)}</div>
-          <div><div class="group-h">${esc(teamName(p.m[lui]))}</div>${lista(lui === 'casa' ? p.sim.la : p.sim.lb)}</div></div>
+        <div class="lv-duo"><div><div class="group-h">${esc(teamName(p.m[io]))}</div>${lista(io === 'casa' ? p.sim.la : p.sim.lb, io)}</div>
+          <div><div class="group-h">${esc(teamName(p.m[lui]))}</div>${lista(lui === 'casa' ? p.sim.la : p.sim.lb, lui)}</div></div>
         <div class="lv-azioni"><button type="button" class="btn btn-primary" data-sim-mia>Simula</button><button type="button" class="btn" data-vai="diretta">Tutta la giornata</button></div>
-        <p class="small muted" style="margin:0">${d.voti ? esc(fonteLive(d)) + '. In verde il fantavoto ufficiale (voto e bonus), in grigio il 6 politico di chi deve ancora giocare.' : 'Nessun voto ufficiale ancora: per ora contano tutti 6.'}</p>
+        <p class="small muted" style="margin:0">${d.voti ? esc(fonteLive(d)) + '.' : 'Nessun voto ufficiale ancora.'} In verde il fantavoto ufficiale (voto e bonus), in blu quello che hai scritto tu, in grigio il 6 politico. Tocca un giocatore per scrivergli il voto.</p>
       </div>` : ''}`;
     if (window.Schiera) Schiera.mostra(tab === 'form');
   }
@@ -1126,6 +1182,13 @@
     if (t) { ev.preventDefault(); apriMiaSimulazione(); return; }
     const sf = ev.target.closest('[data-sfida]');
     if (sf) { S.sfidaTab = sf.dataset.sfida; sfidaTop(); return; }
+    const g = ev.target.closest('[data-sim-gioc]');
+    if (g) { const d = direttaOra(); if (d && d.mia) apriSimula(d.mia.m.round, d.mia.m.slot, { lato: g.dataset.lato, focus: g.dataset.simGioc }); return; }
+    if (ev.target.closest('[data-sim-togli]')) {
+      const d = direttaOra();
+      if (d) { simSalva({ md: d.r.serie_a, voti: {}, campo: {} }); toast('Ora contano solo i voti ufficiali'); ridisegnaVista(); }
+      return;
+    }
     const vai = ev.target.closest('[data-vai]');
     if (vai) { if (vai.dataset.vai === 'schiera') S.sfidaTab = 'sfida'; location.hash = '#/' + vai.dataset.vai; }
   });
@@ -3037,7 +3100,8 @@
     if (f) f.focus({ preventScroll: true });
     return scrim.firstElementChild;
   }
-  const closeSheet = () => { $('#layer').innerHTML = ''; };
+  // chiusa la simulazione, la pagina sotto (Diretta, Giornata, Home) si aggiorna ai voti scritti
+  const closeSheet = () => { const c = !!$('#layer').firstChild; $('#layer').innerHTML = ''; if (c) sottoSim(); };
 
   function notice(text, kind) {
     const d = document.createElement('div');
@@ -3281,6 +3345,10 @@
     if (S.pronta) render();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); apriMenu(false); } });
+  // i giocatori de La sfida si aprono anche da tastiera
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-sim-gioc]')) { e.preventDefault(); e.target.click(); }
+  });
 
   // --------------------------------------------------------------------- avvio
   (async function start() {

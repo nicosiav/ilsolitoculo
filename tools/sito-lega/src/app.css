@@ -734,3 +734,12 @@ a.chip { text-decoration: none; display: inline-block; }
 .lv-duo .who b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .lv-duo .prow.lv-uff .val b { color: var(--ok); }
 .lv-duo .prow.lv-pol .val b { color: var(--muted); font-weight: 500; }
+.lv-duo .prow.lv-tuo .val b, .lv-duo .prow.lv-tuo-sv .val b { color: var(--chart-accent); }
+.lv-duo .prow[data-sim-gioc] { cursor: pointer; border-radius: 8px; }
+.lv-duo .prow[data-sim-gioc]:hover { background: var(--surface-2); }
+.lv-duo .prow[data-sim-gioc]:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 1px; }
+.lv-tuoi { margin: 0; color: var(--chart-accent); font-weight: 600; }
+.lv-tuoi .linkish { font-weight: 700; }
+.lv-row .lv-meta .lv-t { color: var(--chart-accent); font-weight: 600; }
+.sim-r.lv-qui { box-shadow: inset 3px 0 0 var(--chart-accent); background: color-mix(in srgb, var(--chart-accent) 7%, transparent); }
+.lv-score .t small.tuoi { color: var(--chart-accent); font-weight: 600; margin-top: 1px; }
