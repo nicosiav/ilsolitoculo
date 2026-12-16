@@ -137,10 +137,10 @@ function gestisci(req,res,p,q,b){
       // Valerio (quella salvata qui), Sebi e Massimo; le altre squadre non hanno ancora schierato
       if(!q.team_id && sel.includes('players(') && String(q.matchday||'')==='eq.'+MD){
         const pl=x=>({name:x.name,role:x.role,club:x.club||null,slot:x.slot});
-        const conGiocatori=l=>Object.assign({},l,{lineup_slots:l.lineup_slots.map(s=>({pos:s.pos,players:pl(tutti.get(s.player_id)||{})}))});
+        const conGiocatori=l=>Object.assign({},l,{lineup_slots:l.lineup_slots.map(s=>({pos:s.pos,player_id:s.player_id,players:pl(tutti.get(s.player_id)||{})}))});
         const out=[];
         if(state.lineup) out.push({id:'ln1',team_id:TEAM.id,module:state.lineup.module,updated_at:state.lineup.updated_at,
-          lineup_slots:state.lineup.lineup_slots.map(s=>({pos:s.pos,players:pl(byId.get(s.player_id)||{})}))});
+          lineup_slots:state.lineup.lineup_slots.map(s=>({pos:s.pos,player_id:s.player_id,players:pl(byId.get(s.player_id)||{})}))});
         if(!process.env.SOLO_MIA){ out.push(conGiocatori(altraDi('Sebi'))); out.push(conGiocatori(altraDi('Massimo'))); }
         return json(res,200,out);
       }

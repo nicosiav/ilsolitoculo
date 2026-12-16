@@ -605,3 +605,55 @@ a.chip { text-decoration: none; display: inline-block; }
 .tiles.compatti .tile { padding: 8px 8px; border-radius: 12px; }
 .tiles.compatti .tile b { font-size: 21px; }
 .tiles.compatti .tile span { font-size: 11px; line-height: 1.2; }
+
+/* simulazione della giornata in corso */
+.sim-btn { justify-self: start; }
+.sheet-b.sim { display: grid; gap: 10px; padding-top: 10px; }
+.sheet-b.sim .sq-sel { margin-top: 2px; }
+.sheet-f .btn[data-sim-azzera] { flex: 0 1 auto; }
+.tabellone [data-sim-tot]:empty { display: none; }
+.tabellone [data-sim-tot] { font-weight: 700; color: var(--ink); }
+.sim-campo { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.sim-campo input { width: 20px; height: 20px; accent-color: var(--ok); flex: none; margin: 0; }
+.sim-campo > span > b { display: block; font-weight: 600; }
+.sim-campo > span > span { display: block; color: var(--muted); font-size: 12.5px; }
+.sim-mod { margin: 8px 2px 0; }
+.sim-regola { margin: 6px 0 0; background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 8px 10px; }
+.sim-r {
+  display: grid; grid-template-columns: 18px 18px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  padding: 6px 2px; border-top: 1px solid var(--line);
+}
+.plist > .sim-r:first-child { border-top: 0; }
+.sim-r .num { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.sim-r .badge { width: 18px; height: 18px; font-size: 10px; }
+.sim-r .who { min-width: 0; }
+.sim-r .who b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-r .who > span { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-r .who i, .sim-r .who em { font-style: normal; }
+.sim-r[data-tipo="pol"] .who i { color: var(--muted); }
+.sim-r[data-tipo="tuo"] .who i, .sim-r[data-tipo="tuo-sv"] .who i { color: var(--chart-accent); font-weight: 600; }
+.sim-r[data-tipo="uff"] .who i, .sim-r[data-tipo="uff-sv"] .who i { color: var(--ok); font-weight: 600; }
+.sim-r .who em { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
+.sim-r .who em[hidden] { display: none; }
+.sim-r .ctl { display: flex; gap: 4px; align-items: center; }
+.sim-r .ctl input {
+  width: 58px; height: 38px; padding: 0 6px; text-align: center; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface-2); color: var(--ink); font: 600 16px/1 var(--body); font-variant-numeric: tabular-nums;
+}
+.sim-r .ctl input::placeholder { color: var(--muted); font-weight: 400; }
+.sim-r .ctl input:disabled { opacity: .45; }
+.sim-r .ctl input[aria-invalid="true"] { border-color: var(--ko); box-shadow: 0 0 0 1px var(--ko); }
+.sim-r .ctl .sv {
+  height: 38px; min-width: 40px; padding: 0 6px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--muted); font: 600 12px/1 var(--body);
+}
+.sim-r .ctl .sv[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.sim-r .ctl .uff {
+  min-width: 102px; height: 38px; display: grid; place-items: center; border-radius: 10px;
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface)); color: var(--ok); font-variant-numeric: tabular-nums;
+}
+.sim-r[data-tipo="uff-sv"] .ctl .uff, .sim-r[data-tipo="vuoto"] .ctl .uff { background: var(--surface-2); color: var(--muted); }
+.sim-r[data-esito="esce"] .who b { color: var(--muted); text-decoration: line-through; }
+.sim-r[data-esito="entra"] { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.sim-r[data-esito="ufficio"] { background: var(--warn-bg); }
+.sim-r[data-esito="ufficio"] .who em { color: var(--warn-ink); }

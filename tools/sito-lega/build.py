@@ -159,6 +159,9 @@ window.SCHIERA_EMBED = true;
 {read(SRC / 'calcoli.js')}
 </script>
 <script>
+{read(SRC / 'simula.js')}
+</script>
+<script>
 {read(SRC / 'fantacalcio.js')}
 </script>
 <script>

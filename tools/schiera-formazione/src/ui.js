@@ -641,6 +641,8 @@
     show('#uploadCard', false);
     show('#fileBar', true);
     show('#onlineTools', true);
+    // dentro il sito: la simulazione della propria partita (Giornata → Partite)
+    show('#simBtn', EMBED && !!(window.SitoLega && SitoLega.simula));
     show('#restoreBtn', true);
     $('#freeToggle').checked = S.free;
     avvisiSquadra();
@@ -1421,6 +1423,7 @@
   // dentro il sito le formazioni di tutti stanno in Giornata → Formazioni
   on('#allBtn', 'click', () => { if (EMBED) location.hash = '#/giornata/formazioni'; else showAll(); });
   on('#logBtn', 'click', () => showLog());
+  on('#simBtn', 'click', () => { if (window.SitoLega && SitoLega.simula) SitoLega.simula(); });
   on('#pickBtn', 'click', () => $('#fileInput').click());
   on('#changeFileBtn2', 'click', () => { toggleMenu(false); $('#fileInput').click(); });
   on('#fileInput', 'change', e => handleFile(e.target.files[0]));

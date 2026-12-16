@@ -24,6 +24,7 @@ Postgres gestito, con account e permessi. È la base su cui crescerà la piattaf
 | `fc_stats`, `fc_stats_meta` | medie di Serie A di Fantacalcio.it (caricate a mano dall'amministratore), con data e file |
 | `listone` | gli svincolati: il foglio LISTONE dell'ultimo file di giornata, più chi è stato svincolato dal sito |
 | `market_ops` | le operazioni di mercato: chi entra, chi esce, costi, crediti prima e dopo, se il file di giornata le ha già recepite |
+| `voti_live`, `voti_live_meta` | i voti provvisori della giornata in corso per la simulazione: caricati dall'amministratore dall'Excel dei voti di Fantacalcio.it, solo i giocatori in rosa, con il fantavoto della lega; nel meta file, ora e squadre di Serie A che hanno giocato |
 | `lineup_vuoti` | i posti rimasti vuoti nelle formazioni salvate perché il giocatore non è più in rosa: Schiera mostra la formazione «da rifare» finché la squadra non la salva di nuovo |
 
 ## Regole applicate dal database (non solo dall'app)
@@ -117,6 +118,13 @@ Sono regole di Row Level Security: valgono anche se qualcuno chiama il database 
      rieseguire; va eseguito dopo `11_mercato.sql`, e se si riesegue l'11 poi va
      rieseguito anche questo. Dopo averlo eseguito ricarica l'ultimo file di giornata:
      porta gli anni di contratto.
+   - `14_voti_live.sql` — i voti provvisori della giornata in corso, per la
+     simulazione: `voti_live` (voto, eventi e fantavoto della lega dei giocatori in
+     rosa) e `voti_live_meta` (file, ora, squadre di Serie A presenti nel file).
+     Li leggono tutti i partecipanti; li scrive solo l'amministratore con
+     `import_voti_live()` (sostituisce il caricamento precedente, anche di
+     un'altra giornata) e li toglie con `svuota_voti_live()`. Va eseguito dopo
+     `12_scadenze.sql`; si può rieseguire.
 3. In **Authentication → Sign In / Providers → Email** togli **Allow new users to sign up**: la chiave `anon` è pubblica, quindi senza questo chiunque potrebbe crearsi un account.
 4. Crea gli account dei partecipanti e collegali alle squadre: vedi
    [Aggiungere i partecipanti](#aggiungere-i-partecipanti) qui sotto.

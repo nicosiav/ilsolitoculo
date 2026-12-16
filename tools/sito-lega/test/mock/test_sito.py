@@ -2,6 +2,8 @@ import asyncio, os, json, subprocess, time, signal
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get('BASE', 'http://localhost:8765/ilsolitoculo/')
+# l'Excel dei voti di una giornata scaricato da Fantacalcio.it (non è nella repo)
+VOTI = os.environ.get('VOTI_XLSX', '/home/claude/dati/voti15/voti15.xlsx')
 XLS = os.environ.get('XLS', '/root/.claude/uploads/01e16dca-3147-5c65-b05b-ee8683976523/8977fb44-03_Campionato_-_Terza_Giornata.xls')
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -721,5 +723,198 @@ async def main():
             assert n == 1 and '° anno' not in riga
             print('  senza 13: avviso, le operazioni e la rosa si vedono')
         await apri(pw, {'ADMIN': '1', 'NOOP13': '1'}, s18, '18 mercato: database senza 13')
+
+        # 19) la simulazione della giornata in corso (chi gioca): voti ufficiali già caricati per
+        # alcune squadre di Serie A, voti scritti a mano, s.v., 6 politico, fattore campo, memoria
+        # del browser, Azzera; dalla Home, da Giornata e da Schiera; niente scorrimento di lato
+        CONTO = '''() => {
+          const giro = lato => [...document.querySelectorAll('.sim-r[data-lato="' + lato + '"]')].map(r => {
+            const tipo = r.dataset.tipo, b = r.querySelector('.badge').textContent.trim();
+            let fv = null;
+            if (tipo === 'uff') fv = +r.querySelector('.uff').textContent.replace(',', '.');
+            else if (tipo === 'tuo') fv = +r.querySelector('input').value.replace(',', '.');
+            else if (tipo === 'pol') fv = 6;
+            return { pos: +r.dataset.pos, ruolo: b, fantavoto: fv };
+          });
+          const mod = k => document.querySelector('.tabellone .sq.' + k + ' > span').textContent.trim();
+          const campo = document.querySelector('[data-sim-campo]').checked;
+          const r = Simula.partita({ slots: giro('casa'), modulo: mod('sx') }, { slots: giro('fuori'), modulo: mod('dx') }, { fattoreCampo: campo });
+          const tot = [...document.querySelectorAll('.sheet [data-sim-esito] .cr.tot b')].map(b => b.textContent);
+          const fmt = v => String(Math.round(v * 100) / 100).replace('.', ',');
+          return { atteso: [fmt(r.casa.totale), fmt(r.fuori.totale), r.casa.gol + '–' + r.fuori.gol], mostrato: tot.concat([document.querySelector('[data-sim-ris]').textContent]),
+                   tipi: [...document.querySelectorAll('.sim-r')].reduce((a, x) => { a[x.dataset.tipo] = (a[x.dataset.tipo] || 0) + 1; return a; }, {}) };
+        }'''
+
+        async def s19(pg):
+            await login(pg)
+            # Home: il pulsante per la propria partita della giornata in corso
+            assert await pg.locator('#view [data-sim]').count() == 1, 'manca «Simula la tua partita» in Home'
+            await pg.click('#view [data-sim]'); await pg.wait_for_timeout(900)
+            testa = await pg.inner_text('.sheet .sheet-h')
+            assert 'simulazione' in testa and 'VALERIO' in testa.upper() and 'SEBI' in testa.upper(), testa
+            # si parte dall'avversario (Valerio gioca in casa)
+            assert await pg.get_attribute('[data-sim-lato="fuori"]', 'aria-pressed') == 'true'
+            assert await pg.locator('[data-sim-pan="fuori"]').is_visible() and not await pg.locator('[data-sim-pan="casa"]').is_visible()
+            c = await pg.evaluate(CONTO)
+            print('  righe per provenienza:', c['tipi'])
+            assert c['tipi'].get('uff', 0) >= 1 and c['tipi'].get('pol', 0) >= 1 and c['tipi'].get('uff-sv', 0) >= 1, c['tipi']
+            assert await pg.locator('.sim-r[data-tipo="uff"] input').count() == 0, 'un voto ufficiale non si cambia'
+            fonte = await pg.inner_text('.sheet .sheet-b')
+            assert 'Voti ufficiali caricati' in fonte and 'Fantacalcio.it' in fonte, fonte[-300:]
+            # un fantavoto scritto a mano e un titolare che non gioca, nella squadra avversaria
+            libere = await pg.eval_on_selector_all('[data-sim-pan="fuori"] .sim-r[data-tipo="pol"]', 'l => l.filter(r => r.querySelector("input")).map(r => r.dataset.pos)')
+            assert len(libere) >= 3 and any(int(x) <= 11 for x in libere[1:]), libere
+            riga = lambda pos: pg.locator(f'[data-sim-pan="fuori"] .sim-r[data-pos="{pos}"]')
+            pos_a = libere[0]
+            riga_a = riga(pos_a)
+            await riga_a.locator('input').fill('8,5'); await pg.wait_for_timeout(200)
+            assert await riga_a.get_attribute('data-tipo') == 'tuo' and 'voto tuo' in await riga_a.inner_text()
+            # un titolare (posti 1-11) senza voto ufficiale: s.v.
+            pos_b = next(x for x in libere[1:] if int(x) <= 11)
+            riga_b = riga(pos_b)
+            await riga_b.locator('[data-sim-sv]').click(); await pg.wait_for_timeout(200)
+            assert await riga_b.get_attribute('data-tipo') == 'tuo-sv' and await riga_b.locator('input').is_disabled()
+            # un valore che non è un numero non conta
+            terza = riga(next(x for x in libere[1:] if x != pos_b))
+            await terza.locator('input').fill('sei'); await pg.wait_for_timeout(150)
+            assert await terza.locator('input').get_attribute('aria-invalid') == 'true' and await terza.get_attribute('data-tipo') == 'pol'
+            await terza.locator('input').fill('')
+            # Simula punteggio
+            assert not await pg.locator('[data-sim-esito]').is_visible()
+            await pg.click('[data-sim-go]'); await pg.wait_for_timeout(400)
+            assert await pg.locator('[data-sim-esito]').is_visible()
+            c = await pg.evaluate(CONTO)
+            print('  risultato:', c['mostrato'], '| ricalcolato:', c['atteso'])
+            assert c['mostrato'] == c['atteso'], c
+            esito_b = await riga_b.get_attribute('data-esito')
+            entrati = await pg.locator('[data-sim-pan="fuori"] .sim-r[data-esito="entra"]').count()
+            print('  il titolare s.v.:', esito_b, '| entrati:', entrati, '|', (await riga_b.inner_text()).replace(chr(10), ' ')[:90])
+            assert esito_b in ('esce', 'ufficio') and (esito_b != 'esce' or entrati >= 1)
+            numeri = await pg.inner_text('[data-sim-esito]')
+            assert 'Fattore campo' in numeri and 'Bonus modulo' in numeri and 'Sostituzioni' in numeri and 'tuoi' in numeri, numeri
+            # il fattore campo si può togliere: la casa perde 2 punti
+            casa_prima = float(c['mostrato'][0].replace(',', '.'))
+            await pg.click('[data-sim-campo]'); await pg.wait_for_timeout(300)
+            c2 = await pg.evaluate(CONTO)
+            assert c2['mostrato'] == c2['atteso'] and abs(float(c2['mostrato'][0].replace(',', '.')) - (casa_prima - 2)) < 0.01, (c, c2)
+            print('  senza fattore campo:', c2['mostrato'])
+            largo = await pg.eval_on_selector('.sheet', 'e => e.scrollWidth > e.clientWidth')
+            assert not largo, 'la simulazione scorre di lato'
+            # la squadra di casa
+            await pg.click('[data-sim-lato="casa"]'); await pg.wait_for_timeout(150)
+            assert await pg.locator('[data-sim-pan="casa"]').is_visible() and await pg.locator('[data-sim-pan="casa"] .sim-r').count() >= 11
+            # resta nel browser: si ricarica la pagina e si riapre da Giornata → Partite
+            await pg.reload(); await pg.wait_for_timeout(1200)
+            await pg.goto(BASE + '#/giornata'); await pg.wait_for_timeout(900)
+            await pg.click('#view .chip[data-gio="14"]'); await pg.wait_for_timeout(700)
+            nota = await pg.inner_text('#view')
+            assert 'simulare il risultato' in nota, nota[:300]
+            await pg.click('#view .match:has-text("Valerio")'); await pg.wait_for_timeout(900)
+            await pg.click('.sheet [data-sim]'); await pg.wait_for_timeout(900)
+            riga_a = pg.locator(f'[data-sim-pan="fuori"] .sim-r[data-pos="{pos_a}"]')
+            assert await riga_a.locator('input').input_value() == '8,5' and await riga_a.get_attribute('data-tipo') == 'tuo'
+            assert await pg.locator(f'[data-sim-pan="fuori"] .sim-r[data-pos="{pos_b}"]').get_attribute('data-tipo') == 'tuo-sv'
+            assert not await pg.is_checked('[data-sim-campo]'), 'il fattore campo tolto deve restare tolto'
+            print('  dopo il ricaricamento: voti, s.v. e fattore campo come prima')
+            # Azzera
+            await pg.click('[data-sim-azzera]'); await pg.wait_for_timeout(300)
+            assert await riga_a.locator('input').input_value() == '' and await riga_a.get_attribute('data-tipo') == 'pol'
+            assert await pg.is_checked('[data-sim-campo]')
+            await pg.click('.sheet [data-act="close"]')
+            # Schiera: il pulsante nella sezione
+            await pg.goto(BASE + '#/schiera'); await pg.wait_for_timeout(1200)
+            assert await pg.locator('#simBtn').is_visible(), 'manca «Simula la partita» in Schiera'
+            await pg.click('#simBtn'); await pg.wait_for_timeout(900)
+            assert 'simulazione' in await pg.inner_text('.sheet .sheet-h')
+            await pg.click('.sheet [data-act="close"]')
+            # un'altra partita della giornata in corso si simula; una giornata giocata no
+            await pg.goto(BASE + '#/giornata'); await pg.wait_for_timeout(700)
+            await pg.click('#view .chip[data-gio="14"]'); await pg.wait_for_timeout(700)
+            await pg.click('#view .match:has-text("Giuseppe")'); await pg.wait_for_timeout(800)
+            await pg.click('.sheet [data-sim]'); await pg.wait_for_timeout(900)
+            t = await pg.inner_text('.sheet')
+            assert 'simulazione' in t and 'non ha ancora salvato' in t.lower(), t[:300]
+            await pg.click('.sheet [data-act="close"]')
+            await pg.click('#view .chip[data-gio="13"]'); await pg.wait_for_timeout(700)
+            await pg.click('#view .match >> nth=0'); await pg.wait_for_timeout(800)
+            assert await pg.locator('.sheet [data-sim]').count() == 0, 'la 13ª è già giocata'
+            print('  Home, Giornata e Schiera portano alla simulazione; anche le altre partite della 14ª; la 13ª no')
+        await apri(pw, {'PRELOAD': '1', 'MD': '16', 'VOTI': VOTI, 'VOTI_SQUADRE': 'Atalanta,Bologna,Cagliari,Como,Fiorentina,Genoa'}, s19, '19 simulazione: chi gioca')
+
+        # 20) l'amministratore carica l'Excel dei voti della giornata, poi lo toglie
+        async def s20(pg):
+            await login(pg)
+            await pg.click('#userBtn'); await pg.click('#votiBtn')
+            await pg.set_input_files('#votiFile', VOTI); await pg.wait_for_timeout(1500)
+            ant = await pg.inner_text('.sheet')
+            print('  anteprima:', ant.replace(chr(10), ' ')[:220])
+            assert '15ª giornata' in ant and 'quella in corso è la 16ª' in ant and '20/20' in ant and 'Fantacalcio' in ant, ant[:400]
+            assert await pg.locator('.sheet [data-act="via"]').count() == 0
+            await pg.click('.sheet [data-act="go"]'); await pg.wait_for_timeout(1200)
+            inv = json.load(open('/tmp/import_voti.json'))
+            voti = {v[0]: v for v in inv['voti']}
+            print('  inviato:', {k: inv[k] for k in ('matchday', 'file', 'giornata', 'squadre', 'righe')}, '|', (await pg.inner_text('#notices')).replace(chr(10), ' ')[:110])
+            assert inv['matchday'] == 16 and inv['giornata'] == 15 and inv['squadre'] == 20 and inv['righe'] >= 150, inv
+            # voto + bonus della lega: 6 con due gol subiti = 4; 7 con un rigore segnato (Rf) = 10; 6* = senza voto
+            assert voti['Skorupski'][3] == 4, voti.get('Skorupski')
+            if 'Zaccagni' in voti: assert voti['Zaccagni'][3] == 10, voti['Zaccagni']
+            assert all(v[2] is None and v[3] is None for v in inv['voti'] if v[4]), 'un 6* deve essere senza voto'
+            assert 'Voti caricati' in await pg.inner_text('#notices')
+            # nella simulazione: tutti hanno giocato, quindi niente più 6 politico
+            await pg.goto(BASE + '#/'); await pg.wait_for_timeout(900)
+            await pg.click('#view [data-sim]'); await pg.wait_for_timeout(900)
+            c = await pg.evaluate(CONTO)
+            print('  simulazione dopo il caricamento:', c['tipi'])
+            # (nel finto Supabase di Schiera le squadre di Serie A sono inventate: qualcuno gioca in una che non c'è nel file)
+            assert c['tipi'].get('uff', 0) >= 15 and c['tipi'].get('pol', 0) <= 3, c['tipi']
+            await pg.click('.sheet [data-act="close"]')
+            # si tolgono
+            await pg.click('#userBtn'); await pg.click('#votiBtn')
+            await pg.set_input_files('#votiFile', VOTI); await pg.wait_for_timeout(1500)
+            await pg.click('.sheet [data-act="via"]'); await pg.wait_for_timeout(900)
+            assert 'Voti della giornata tolti' in await pg.inner_text('#notices')
+            await pg.click('#view [data-sim]'); await pg.wait_for_timeout(900)
+            c = await pg.evaluate(CONTO)
+            assert c['tipi'].get('uff', 0) == 0 and c['tipi'].get('uff-sv', 0) == 0, c['tipi']
+            assert 'Nessun voto ufficiale' in await pg.inner_text('.sheet .sheet-b')
+            print('  tolti: nella simulazione solo voti a mano e 6 politico')
+        try:
+            os.remove('/tmp/import_voti.json')
+        except Exception:
+            pass
+        await apri(pw, {'ADMIN': '1', 'PRELOAD': '1', 'MD': '16'}, s20, '20 simulazione: amministratore carica i voti')
+
+        # 21) database senza 14_voti_live.sql: la simulazione va con i soli voti a mano
+        async def s21(pg):
+            await login(pg)
+            await pg.click('#view [data-sim]'); await pg.wait_for_timeout(900)
+            t = await pg.inner_text('.sheet .sheet-b')
+            assert '14_voti_live.sql' in t, t[-300:]
+            await pg.click('[data-sim-go]'); await pg.wait_for_timeout(300)
+            c = await pg.evaluate(CONTO)
+            assert c['mostrato'] == c['atteso'] and set(c['tipi']) <= {'pol', 'vuoto'}, c
+            await pg.click('.sheet [data-act="close"]')
+            await pg.click('#userBtn'); await pg.click('#votiBtn')
+            await pg.set_input_files('#votiFile', VOTI); await pg.wait_for_timeout(1500)
+            await pg.click('.sheet [data-act="go"]'); await pg.wait_for_timeout(900)
+            n = await pg.inner_text('#notices')
+            assert '14_voti_live.sql' in n, n
+            print('  senza 14: simulazione con i soli voti a mano; il caricamento chiede di eseguire 14')
+        await apri(pw, {'ADMIN': '1', 'PRELOAD': '1', 'MD': '16', 'NOVOTI': '1'}, s21, '21 simulazione: database senza 14')
+
+        # 22) un posto rimasto vuoto (giocatore svincolato) è un titolare senza voto del suo ruolo
+        async def s22(pg):
+            await login(pg)
+            await pg.click('#view [data-sim]'); await pg.wait_for_timeout(900)
+            vuoto = pg.locator('[data-sim-pan="casa"] .sim-r[data-tipo="vuoto"]')
+            assert await vuoto.count() == 1 and await vuoto.get_attribute('data-pos') == '5', await vuoto.count()
+            assert 'svincolato' in await vuoto.inner_text()
+            await pg.click('[data-sim-go]'); await pg.wait_for_timeout(300)
+            c = await pg.evaluate(CONTO)
+            assert c['mostrato'] == c['atteso'], c
+            # Valerio non ha panchina: il posto vuoto prende il 3 d'ufficio
+            assert await vuoto.get_attribute('data-esito') == 'ufficio' and '3 d’ufficio' in await vuoto.inner_text()
+            print('  posto vuoto:', (await vuoto.inner_text()).replace(chr(10), ' '), '|', c['mostrato'])
+        await apri(pw, {'PRELOAD': '1', 'VUOTO': '1', 'MD': '16'}, s22, '22 simulazione: posto vuoto')
 
 asyncio.run(main())

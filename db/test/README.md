@@ -87,3 +87,11 @@ provvisoria), il collegamento a squadra e ruolo, gli account già esistenti
 lasciati con la loro password, `--nuova-password`, la password uguale per tutti
 (`--password`), la chiave (incollata quando la chiede, `sb_secret_` o service_role; anon e publishable rifiutate), i nomi di squadra scritti in
 modo diverso, gli errori chiari e il file dei messaggi.
+
+`06_prova_voti_live.sql` prova `14_voti_live.sql` (database con 00 e db/01, 02,
+05, 06, 14; passa anche con tutti gli script fino al 14): solo l'amministratore
+carica e toglie (`P0005`), solo i giocatori in rosa e una riga per giocatore, il
+«6*» senza voto, le squadre di Serie A del file senza doppioni, i rifiuti
+(giornata sconosciuta `P0016`, file senza partite `P0006`) che non toccano i voti
+caricati, il caricamento che sostituisce il precedente anche di un'altra giornata,
+i permessi (chi gioca legge e non scrive, `anon` niente) e lo script rieseguibile.
