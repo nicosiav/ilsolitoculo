@@ -658,41 +658,55 @@ a.chip { text-decoration: none; display: inline-block; }
 .sim-r[data-esito="ufficio"] { background: var(--warn-bg); }
 .sim-r[data-esito="ufficio"] .who em { color: var(--warn-ink); }
 
-/* anteprime della simulazione (?sim=1..5) */
+/* la diretta della giornata in corso */
 .lv-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ko); margin-right: 6px; vertical-align: middle;
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--ko) 60%, transparent); animation: lv-pulse 1.8s infinite; }
 @keyframes lv-pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .lv-dot { animation: none; } }
-/* 1: il riquadro verde in diretta */
-.schiera-big.lv-box { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 14px 16px; }
-.lv-box .lv-top { font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.9); }
-.lv-box .lv-top .lv-dot { background: #ff6b5e; }
-.lv-box .lv-big { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-.lv-box .lv-big span { font: 700 18px/1.1 var(--display); text-transform: uppercase; letter-spacing: .03em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lv-box .lv-big span:last-child { text-align: right; }
-.lv-box .lv-big b { font: 700 40px/1 var(--display); font-variant-numeric: tabular-nums; background: rgba(255,255,255,.16); border-radius: 12px; padding: 4px 14px; text-transform: none; }
-.lv-box .lv-sub { font-size: 12.5px; color: rgba(255,255,255,.85); }
-.lv-box .lv-cta { justify-self: end; font: 700 13px/1 var(--body); background: #fff; color: var(--pitch-1); border-radius: 999px; padding: 7px 12px; }
-/* il tabellone grande (2 e 5) */
-.lv-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 4px 0; }
-.lv-score .t { font: 700 17px/1.1 var(--display); text-transform: uppercase; min-width: 0; }
+
+/* il riquadro verde in diretta: la partita (→ Diretta) e sotto Schiera */
+.live-box { border-radius: 16px; background: linear-gradient(160deg, var(--pitch-2), var(--pitch-1)); color: #fff; overflow: hidden; }
+.live-box a { color: inherit; text-decoration: none; }
+.live-box .lb-main { display: grid; gap: 6px; padding: 14px 16px 12px; }
+.live-box .lb-top { display: flex; align-items: center; font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.92); }
+.live-box .lv-dot { background: #ff6b5e; }
+.live-box .lb-go { margin-left: auto; letter-spacing: .02em; text-transform: none; font-size: 13px; background: #fff; color: var(--pitch-1); border-radius: 999px; padding: 6px 11px; }
+.live-box .lb-big { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.live-box .lb-big span { font: 700 18px/1.1 var(--display); text-transform: uppercase; letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-box .lb-big span:last-child { text-align: right; }
+.live-box .lb-big b { font: 700 40px/1 var(--display); font-variant-numeric: tabular-nums; background: rgba(255,255,255,.16); border-radius: 12px; padding: 4px 14px; }
+.live-box .lb-big b.vs { font-size: 22px; padding: 8px 12px; font-weight: 600; }
+.live-box .lb-sub { font-size: 12.5px; color: rgba(255,255,255,.85); }
+.live-box .lb-foot { display: flex; align-items: center; gap: 8px; padding: 9px 16px; font-size: 13px; background: rgba(0,0,0,.16); border-top: 1px solid rgba(255,255,255,.12); }
+.live-box .lb-foot .ic { width: 18px; height: 18px; flex: none; opacity: .9; }
+.live-box .lb-foot b { font-weight: 700; white-space: nowrap; }
+.live-box .lb-foot.avviso { background: #b8860b; background: color-mix(in srgb, #F2B233 70%, #000); }
+.live-box .lb-conto { margin-left: auto; opacity: .9; white-space: nowrap; }
+.live-box .lb-conto b { font: 700 16px/1 var(--display); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.live-box .lb-foot > span[aria-hidden] { margin-left: auto; font-size: 18px; line-height: 1; }
+.live-box .lb-conto + span[aria-hidden] { margin-left: 6px; }
+@media (max-width: 719px) { body:not([data-sez="home"]) #liveBox { display: none; } }
+
+/* il tabellone grande (Diretta e La sfida) */
+.lv-score { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; }
+.lv-score .t { font: 700 17px/1.1 var(--display); text-transform: uppercase; }
 .lv-score .t small { display: block; font: 400 11.5px/1.3 var(--body); text-transform: none; color: var(--muted); margin-top: 3px; }
 .lv-score .t.a { text-align: right; }
 .lv-score .ris { display: grid; justify-items: center; gap: 3px; }
 .lv-score .ris b { font: 700 34px/1 var(--display); font-variant-numeric: tabular-nums; background: var(--surface-2); border: 1px dashed var(--line); border-radius: 12px; padding: 6px 14px; }
+.lv-score .ris b.vs { font-size: 20px; padding: 8px 12px; color: var(--muted); }
 .lv-score .ris b i { font-style: normal; margin: 0 2px; }
 .lv-score .ris small { font-size: 12px; color: var(--muted); }
 .lv-card h2 .lv-dot { margin-right: 8px; }
+.lv-azioni { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lv-azioni .btn { text-align: center; text-decoration: none; }
 .lv-mv { font-size: 12px; color: var(--muted); }
 .lv-mv.su { color: var(--ok); } .lv-mv.giu { color: var(--ko); }
-/* 2: Diretta nella barra, al centro (rossa) */
-@media (max-width: 719px) {
-  .tabbar .tb-live { position: relative; color: var(--ink); }
-  .tabbar .tb-live .ic { width: 26px; height: 26px; padding: 10px; box-sizing: content-box; margin-top: -26px; border-radius: 50%; color: #fff;
-    background: linear-gradient(160deg, #e0574b, var(--ko)); border: 3px solid var(--surface); box-shadow: 0 4px 12px rgba(120, 20, 10, .28); }
-  .tabbar .tb-live[aria-current]::after { display: none; }
-}
-/* 3: la proiezione nelle partite */
+.tabbar .tb-diretta .lv-dot { margin-right: 5px; }
+/* sul computer, con Diretta la barra ha una voce in più: un po' più stretta */
+@media (min-width: 720px) { .tabbar:has(.tb-diretta) a, .tabbar:has(.tb-diretta) button { padding: 8px 9px; gap: 6px; } }
+
+/* i risultati provvisori nelle partite */
 .lv-row { border-top: 1px solid var(--line); }
 .lv-row:first-child { border-top: 0; }
 .lv-row .match { border-top: 0; padding-bottom: 4px; }
@@ -700,18 +714,22 @@ a.chip { text-decoration: none; display: inline-block; }
 .match .score.proj { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--ko) 55%, var(--line)); }
 .lv-row .lv-meta { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--muted); padding: 0 12px 10px; }
 .lv-row .lv-meta .linkish { font-weight: 700; }
-/* 4: il pulsante sempre a portata */
+
+/* al telefono: il pulsante per la Diretta, che scivola via scorrendo verso il basso */
 .lv-fab { position: fixed; right: 14px; bottom: calc(var(--tabbar-h) + 14px); z-index: 44; display: flex; align-items: center; gap: 4px;
-  padding: 10px 16px 10px 12px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(160deg, var(--pitch-2), var(--pitch-1));
-  box-shadow: 0 6px 18px rgba(20, 32, 26, .32); }
+  padding: 10px 16px 10px 12px; border-radius: 999px; color: #fff; text-decoration: none; background: linear-gradient(160deg, var(--pitch-2), var(--pitch-1));
+  box-shadow: 0 6px 18px rgba(20, 32, 26, .32); transition: transform .28s ease, opacity .2s ease; }
+.lv-fab.via { transform: translateY(calc(100% + var(--tabbar-h) + 24px)); opacity: 0; pointer-events: none; }
 .lv-fab .lv-dot { background: #ff6b5e; }
 .lv-fab span { display: grid; justify-items: start; line-height: 1; }
 .lv-fab b { font: 700 22px/1 var(--display); font-variant-numeric: tabular-nums; }
 .lv-fab small { font: 700 11px/1.2 var(--body); text-transform: uppercase; letter-spacing: .06em; opacity: .9; }
-@media (min-width: 720px) { .lv-fab { bottom: 24px; right: 24px; } }
-/* 5: La sfida dentro Schiera */
+@media (prefers-reduced-motion: reduce) { .lv-fab { transition: opacity .15s linear; } .lv-fab.via { transform: none; } }
+@media (min-width: 720px) { .lv-fab { display: none !important; } }
+
+/* La sfida dentro Schiera */
 .sfida-top { display: grid; gap: 12px; margin-bottom: 12px; }
-.lv-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lv-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .lv-duo .prow { grid-template-columns: auto 1fr auto; gap: 6px; padding: 6px 4px; }
 .lv-duo .who b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .lv-duo .prow.lv-uff .val b { color: var(--ok); }

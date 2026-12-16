@@ -1523,6 +1523,8 @@
     esci() { avvio = null; reset(); avvisaSito(); },
     scadenza,
     pezzi,
+    // per il sito: la giornata è cominciata (è passato il primo fischio)
+    avviata: () => { const k = online() ? firstKickoff() : null; return !!(k && k <= Date.now()); },
     // sempre della propria squadra, anche mentre l'amministratore ne modifica un'altra
     salvata: () => !!(S.adm ? S.mia && S.mia.savedAt : S.savedAt),
     // formazione salvata con posti rimasti vuoti (giocatore svincolato): da rifare
