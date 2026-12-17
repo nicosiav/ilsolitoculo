@@ -743,3 +743,5 @@ a.chip { text-decoration: none; display: inline-block; }
 .lv-row .lv-meta .lv-t { color: var(--chart-accent); font-weight: 600; }
 .sim-r.lv-qui { box-shadow: inset 3px 0 0 var(--chart-accent); background: color-mix(in srgb, var(--chart-accent) 7%, transparent); }
 .lv-score .t small.tuoi { color: var(--chart-accent); font-weight: 600; margin-top: 1px; }
+.lv-azioni.uno { grid-template-columns: 1fr; }
+.lv-fab.senza-uff { padding-left: 16px; }
