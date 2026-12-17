@@ -745,3 +745,11 @@ a.chip { text-decoration: none; display: inline-block; }
 .lv-score .t small.tuoi { color: var(--chart-accent); font-weight: 600; margin-top: 1px; }
 .lv-azioni.uno { grid-template-columns: 1fr; }
 .lv-fab.senza-uff { padding-left: 16px; }
+/* «Se finisse così»: campionato, Coppa di Lega, Coppa, playoff */
+.lv-sefin { margin-bottom: 2px; }
+.lv-tbl td.lv-oggi { color: var(--muted); font-size: 12.5px; }
+.lv-tbl td.muted { color: var(--muted); }
+@media (max-width: 420px) { .lv-tbl th, .lv-tbl td { padding-inline: 4px; } .lv-tbl { font-size: 13px; } }
+.lv-sefin { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lv-sefin .chip { white-space: normal; line-height: 1.1; padding-inline: 6px; text-align: center; }
+.match .t small.lv-pos { display: block; font: 400 12px/1.2 var(--body); color: var(--muted); text-transform: none; }

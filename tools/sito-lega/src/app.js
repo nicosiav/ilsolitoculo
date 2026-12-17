@@ -1052,18 +1052,6 @@
   async function vistaDiretta() {
     const d = await diretta();
     if (!d) return `<div class="card"><p class="empty">La simulazione c’è per la giornata in corso: torna quando si apre la prossima.</p></div>`;
-    const u = ultima();
-    const camp = u ? (await classifiche('campionato')).filter(x => x.round === u.id) : [];
-    const punti = new Map(camp.map(x => [x.team_id, { prima: +x.valore, pos: x.pos, dr: nz((x.dati || {}).dr) }]));
-    // le partite ancora senza nessun voto (tutti 6) non spostano la classifica
-    const contate = d.partite.filter(p => p.vedi);
-    contate.forEach(p => {
-      const c = p.res.casa.gol, f = p.res.fuori.gol;
-      const a = punti.get(p.m.casa), b = punti.get(p.m.fuori);
-      if (a) { a.ora = a.prima + (c > f ? 3 : c === f ? 1 : 0); a.dr2 = a.dr + c - f; }
-      if (b) { b.ora = b.prima + (f > c ? 3 : c === f ? 1 : 0); b.dr2 = b.dr + f - c; }
-    });
-    const prov = [...punti.entries()].map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => (b.ora || b.prima) - (a.ora || a.prima) || (b.dr2 || 0) - (a.dr2 || 0));
     const mia = d.mia, altre = d.partite.filter(p => !p.mia).sort((a, b) => a.m.slot - b.m.slot);
     return `<div class="stack">
       ${mia ? `<div class="card lv-card">
@@ -1077,14 +1065,71 @@
         <div class="sec-h"><h3>${mia ? 'Le altre partite' : 'Le partite'}</h3><span>tocca per simulare</span></div>
         <div>${(mia ? altre : d.partite).map(p => p.vedi ? rigaProiezione(p) : rigaAttesa(p)).join('')}</div>
       </div>
-      <div class="card">
-        <div class="sec-h"><h3>Se finisse così</h3><span>classifica dopo la ${d.r.id}ª${d.tuoi ? ', con i tuoi voti' : ''}</span></div>
-        ${d.vedi && prov.length ? `<div class="scroll-x"><table class="tbl"><thead><tr><th></th><th class="l">Squadra</th><th>P.ti</th><th></th></tr></thead><tbody>
-          ${prov.map((x, i) => { const mv = x.pos - (i + 1); return `<tr class="${isMe(x.id) ? 'me' : ''}"><td class="pos">${i + 1}</td><td class="l nm">${esc(teamName(x.id))}</td><td>${n1(x.ora != null ? x.ora : x.prima)}</td>
-            <td class="lv-mv ${mv > 0 ? 'su' : mv < 0 ? 'giu' : ''}">${mv > 0 ? '▲' + mv : mv < 0 ? '▼' + (-mv) : '='}</td></tr>`; }).join('')}
-        </tbody></table></div>${contate.length < d.partite.length ? `<p class="small muted" style="margin:0">Contano ${contate.length === 1 ? 'la partita' : 'le ' + contate.length + ' partite'} con almeno un voto; le altre per ora non spostano niente.</p>` : ''}` : '<p class="empty">La classifica compare appena c’è un voto, ufficiale o scritto da te.</p>'}
-      </div>
+      ${await seFinisseCosi(d)}
     </div>`;
+  }
+
+  // «Se finisse così»: campionato, Coppa di Lega, Coppa (classifica parallela e quarti) e
+  // primo turno dei playoff, con il risultato simulato della giornata. Contano solo le
+  // partite con almeno un voto; i gol reali solo con i voti ufficiali (un voto scritto a
+  // mano non dice chi ha segnato); i crediti sono quelli di adesso.
+  async function seFinisseCosi(d) {
+    const u = ultima();
+    const [camp, cdl, gol, rosa, cred] = u ? await Promise.all([classifiche('campionato'), classifiche('coppa_lega'), classifiche('gol_totali'), rose(), creditiOra()])
+      .then(([a, b, c, r, k]) => [a.filter(x => x.round === u.id), b.filter(x => x.round === u.id), c.filter(x => x.round === u.id), r, k]) : [[], [], [], [], null];
+    const contate = d.partite.filter(p => p.vedi);
+    const val = (lista, id) => { const x = lista.find(y => y.team_id === id); return x ? +x.valore || 0 : 0; };
+    // la giornata simulata: punti di campionato, punteggio (Coppa di Lega), gol reali
+    const oggi = new Map(camp.map(x => [x.team_id, { pt: 0, dr: 0, punteggio: null, gol: 0 }]));
+    contate.forEach(p => {
+      const c = p.res.casa, f = p.res.fuori, a = oggi.get(p.m.casa), b = oggi.get(p.m.fuori);
+      if (a) { a.pt = c.gol > f.gol ? 3 : c.gol === f.gol ? 1 : 0; a.dr = c.gol - f.gol; a.punteggio = c.punteggio; }
+      if (b) { b.pt = f.gol > c.gol ? 3 : c.gol === f.gol ? 1 : 0; b.dr = f.gol - c.gol; b.punteggio = f.punteggio; }
+    });
+    if (d.voti) {
+      const squadra = new Map((rosa || []).map(x => [x.id, x.team_id]));
+      d.vl.righe.forEach(v => { const t = oggi.get(squadra.get(v.player_id)); if (t) t.gol += +v.gol || 0; });
+    }
+    const crediti = id => { const x = (cred || []).find(y => y.team_id === id); return x ? +x.crediti || 0 : 0; };
+    // prima (classifiche di adesso) e dopo (con la giornata simulata)
+    const righe = dopo => camp.map(x => {
+      const o = oggi.get(x.team_id);
+      return { id: x.team_id, nome: teamName(x.team_id), pos: x.pos,
+        campionato: +x.valore + (dopo ? o.pt : 0), dr: nz((x.dati || {}).dr) + (dopo ? o.dr : 0),
+        coppa_lega: val(cdl, x.team_id) + (dopo && o.punteggio != null ? o.punteggio : 0), oggi: o.punteggio,
+        gol: val(gol, x.team_id) + (dopo ? o.gol : 0), crediti: crediti(x.team_id) };
+    });
+    const ordina = (lista, k) => lista.slice().sort((a, b) => b[k] - a[k] || (k === 'campionato' ? b.dr - a.dr : 0) || (a.nome < b.nome ? -1 : 1));
+    const pos = lista => new Map(lista.map((x, i) => [x.id, i + 1]));
+    const campOra = ordina(righe(true), 'campionato');
+    const pCamp = new Map(camp.map(x => [x.team_id, x.pos]));
+    const cdlPrima = pos(ordina(righe(false), 'coppa_lega')), cdlOra = ordina(righe(true), 'coppa_lega');
+    const copPrima = new Map(window.Coppe.classifica(ordina(righe(false), 'campionato')).map(x => [x.id, x.pos]));
+    const copOra = window.Coppe.classifica(campOra);
+    const mv = (prima, i) => { const m = (prima || i + 1) - (i + 1); return `<td class="lv-mv ${m > 0 ? 'su' : m < 0 ? 'giu' : ''}">${m > 0 ? '▲' + m : m < 0 ? '▼' + (-m) : '='}</td>`; };
+    const riga = (x, i, celle, prima) => `<tr class="${isMe(x.id) ? 'me' : ''}"><td class="pos">${i + 1}</td><td class="l nm">${esc(x.nome)}</td>${celle}${mv(prima, i)}</tr>`;
+    const tab = (intest, corpo) => `<div class="scroll-x"><table class="tbl lv-tbl"><thead><tr><th></th><th class="l">Squadra</th>${intest.map(h => `<th>${h}</th>`).join('')}<th></th></tr></thead><tbody>${corpo}</tbody></table></div>`;
+    const partita = (sx, l, dx, psx, pdx) => `<div class="match"><span class="t">${esc(sx)}${psx ? `<small class="lv-pos">${psx}ª</small>` : ''}</span><span class="score">${esc(l)}</span><span class="t a">${esc(dx)}${pdx ? `<small class="lv-pos">${pdx}ª</small>` : ''}</span></div>`;
+    const scelta = S.seFinisse || 'camp';
+    const pan = (k, html) => `<div data-sefin-pan="${k}"${k === scelta ? '' : ' hidden'}>${html}</div>`;
+    const chip = (k, et) => `<button type="button" class="chip" data-sefin="${k}" aria-pressed="${k === scelta}">${et}</button>`;
+    const nota = t => `<p class="small muted" style="margin:0">${t}</p>`;
+    const quante = contate.length < d.partite.length ? nota(`Contano ${contate.length === 1 ? 'la partita' : 'le ' + contate.length + ' partite'} con almeno un voto; le altre per ora non spostano niente.`) : '';
+    const corpo = !d.vedi || !camp.length ? '<p class="empty">La classifica compare appena c’è un voto, ufficiale o scritto da te.</p>' : `
+      <nav class="chips schede larghe lv-sefin" aria-label="Classifica">${chip('camp', 'Campionato')}${chip('cdl', 'Coppa di Lega')}${chip('coppa', 'Coppa')}${chip('playoff', 'Playoff')}</nav>
+      ${pan('camp', tab(['P.ti'], campOra.map((x, i) => riga(x, i, `<td>${n1(x.campionato)}</td>`, pCamp.get(x.id))).join('')))}
+      ${pan('cdl', tab(['Totale', 'Giornata'], cdlOra.map((x, i) => riga(x, i, `<td>${n1(x.coppa_lega)}</td><td class="lv-oggi">${x.oggi != null ? '+' + n1(x.oggi) : '—'}</td>`, cdlPrima.get(x.id))).join(''))
+        + nota('Somma dei punteggi di giornata, senza fattore campo e bonus del modulo.'))}
+      ${pan('coppa', tab(['Camp.', 'CdL', 'Gol', 'Cred.', 'Tot.'], copOra.map((x, i) => riga(x, i, x.parti.map(v => `<td class="muted">${v}</td>`).join('') + `<td><b>${x.punti}</b></td>`, copPrima.get(x.id))).join(''))
+        + `<div class="group-h">Quarti, se finisse così</div><div>${window.Coppe.quarti(copOra).map(q => partita(q.casa.nome, q.lettera, q.fuori.nome, q.casa.pos, q.fuori.pos)).join('')}</div>`
+        + nota(`Classifica parallela: campionato e Coppa di Lega danno 16, 14, 12…, gol reali totali e crediti residui 8, 7, 6…. Quarti alla 23ª di Serie A, gara unica in casa del meglio piazzato; semifinali A–B e C–D. ${d.voti ? 'Gol reali: solo quelli dei voti ufficiali.' : 'Gol reali: fermi finché non ci sono voti ufficiali.'} Crediti: quelli di adesso.`))}
+      ${pan('playoff', `<div>${window.Coppe.playoff(campOra).map(x => partita(x.andataCasa.nome, 'vs', x.meglio.nome, x.posA, x.posB)).join('')}</div>`
+        + nota('Primo turno sulla classifica di campionato se finisse così: andata in casa del peggio piazzato. Il tabellone vero nasce dalla classifica dopo la 20ª giornata.'))}
+      ${quante}`;
+    return `<div class="card">
+        <div class="sec-h"><h3>Se finisse così</h3><span>dopo la ${d.r.id}ª${d.tuoi ? ', con i tuoi voti' : ''}</span></div>
+        ${corpo}
+      </div>`;
   }
 
   // una partita con il risultato simulato (Simula e Giornata → Partite)
@@ -1190,6 +1235,14 @@
     if (ev.target.closest('[data-sim-togli]')) {
       const d = direttaOra();
       if (d) { simSalva({ md: d.r.serie_a, voti: {}, campo: {} }); toast(d.voti ? 'Ora contano solo i voti ufficiali' : 'Voti tuoi tolti'); ridisegnaVista(); }
+      return;
+    }
+    const sf2 = ev.target.closest('[data-sefin]');
+    if (sf2) {
+      S.seFinisse = sf2.dataset.sefin;
+      const card = sf2.closest('.card');
+      card.querySelectorAll('[data-sefin]').forEach(x => x.setAttribute('aria-pressed', String(x === sf2)));
+      card.querySelectorAll('[data-sefin-pan]').forEach(x => { x.hidden = x.dataset.sefinPan !== S.seFinisse; });
       return;
     }
     const vai = ev.target.closest('[data-vai]');
