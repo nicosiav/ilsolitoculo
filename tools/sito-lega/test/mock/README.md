@@ -35,7 +35,12 @@ voti ufficiali già caricati per alcune squadre di Serie A, fantavoto scritto, s
 valore sbagliato, Simula punteggio ricalcolato dalla pagina, fattore campo tolto,
 voti che restano dopo il ricaricamento, Azzera, Home, Giornata e Schiera; 20:
 l'amministratore carica l'Excel dei voti e lo toglie; 21: database senza
-`14_voti_live.sql`; 22: posto vuoto da svincolato). `SOLO=13,14` fa girare solo
+`14_voti_live.sql`; 22: posto vuoto da svincolato; 19 gira con `?sim=0`, la sola
+simulazione della partita), la sezione Simula (23: giornata cominciata con i voti
+ufficiali di 8 squadre di Serie A, riquadro verde, pulsante che scivola via
+scorrendo, «Se finisse così» con Coppa e playoff, voti scritti che cambiano il
+risultato e restano dopo il ricaricamento, La sfida in Schiera con il giocatore
+toccato, «Toglili», `?sim=0`; 24: prima del fischio). `SOLO=13,14` fa girare solo
 quegli scenari.
 
 Le prove della simulazione (19–22) vogliono la giornata in corso di Serie A con

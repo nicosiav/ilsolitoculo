@@ -942,8 +942,8 @@
   // Simula, Giornata → Partite apre sulla giornata in corso con i risultati simulati, in
   // Schiera c'è «La sfida» accanto alla formazione, e al telefono un pulsante fisso porta a
   // Simula da ogni pagina (tranne Schiera). Il pallino rosso c'è solo con i voti ufficiali.
-  // Per ora si accende con ?sim nell'indirizzo; senza, il sito resta com'è.
-  const DIRETTA = (() => { try { const v = new URLSearchParams(location.search).get('sim'); return v !== null && v !== '0'; } catch (e) { return false; } })();
+  // Accesa per tutti; con ?sim=0 nell'indirizzo si torna alla sola simulazione della partita.
+  const DIRETTA = (() => { try { return new URLSearchParams(location.search).get('sim') !== '0'; } catch (e) { return true; } })();
   const avviata = () => !!(window.Schiera && Schiera.pronta() && Schiera.avviata && Schiera.avviata());
 
   // Formazioni e voti ufficiali stanno in cache; il calcolo si rifà ogni volta, così un
@@ -1037,7 +1037,7 @@
     const piede = fare ? `<b>⚠ ${Schiera.daRifare && Schiera.daRifare() ? 'Formazione da rifare' : 'Formazione non salvata'}</b>`
       : `<span>${conto ? 'Schiera' : p ? 'Schiera: la sfida e la tua formazione' : 'Schiera: la tua formazione'}</span>`;
     return `<a class="lb-main" href="#/simula">${main}</a>
-      <a class="lb-foot${fare ? ' avviso' : ''}" href="#/schiera">${icona('schiera')}${piede}${conto ? `<span class="lb-conto">${fare ? '' : esc(sc.breve || 'prossimo blocco')} <b data-conto>${esc(conto)}</b></span>` : ''}<span aria-hidden="true">›</span></a>`;
+      <a class="lb-foot${fare ? ' avviso' : ''}" href="#/schiera"${conto || fare ? ' data-a-form' : ''}>${icona('schiera')}${piede}${conto ? `<span class="lb-conto">${fare ? '' : esc(sc.breve || 'prossimo blocco')} <b data-conto>${esc(conto)}</b></span>` : ''}<span aria-hidden="true">›</span></a>`;
   }
   // il riquadro: al telefono solo in Home, sul computer in ogni sezione tranne Schiera e Simula
   function mostraBox() {
@@ -1245,6 +1245,8 @@
       card.querySelectorAll('[data-sefin-pan]').forEach(x => { x.hidden = x.dataset.sefinPan !== S.seFinisse; });
       return;
     }
+    // la striscia del riquadro con il conto alla rovescia porta alla formazione
+    if (ev.target.closest('[data-a-form]')) S.sfidaTab = 'form';
     const vai = ev.target.closest('[data-vai]');
     if (vai) { if (vai.dataset.vai === 'schiera') S.sfidaTab = 'sfida'; location.hash = '#/' + vai.dataset.vai; }
   });
@@ -3280,6 +3282,8 @@
    ['#scadBtn', 'scadenza'], ['#admFormBtn', 'formazione']].forEach(([id, f]) => {
     $(id).addEventListener('click', () => {
       apriMenu(false);
+      // a giornata in corso Schiera può aprirsi su La sfida: qui serve la formazione
+      S.sfidaTab = 'form'; sfidaTop();
       if (S.sezione !== 'schiera') location.hash = '#/schiera';
       Schiera.admin[f]();
     });
@@ -3341,7 +3345,7 @@
     const fsq = ev.target.closest('[data-form-sq]');
     if (fsq) { mostraFormazione(fsq.dataset.formSq); return; }
     const af = ev.target.closest('[data-adm-form]');
-    if (af && window.Schiera) { location.hash = '#/schiera'; Schiera.admin.modifica(af.dataset.admForm); return; }
+    if (af && window.Schiera) { S.sfidaTab = 'form'; location.hash = '#/schiera'; Schiera.admin.modifica(af.dataset.admForm); return; }
     const si = ev.target.closest('[data-sim]');
     if (si) { const [r, s] = si.dataset.sim.split(':').map(Number); apriSimula(r, s); return; }
     const m = ev.target.closest('[data-match]');

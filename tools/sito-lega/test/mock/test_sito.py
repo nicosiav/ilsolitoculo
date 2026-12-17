@@ -1,4 +1,5 @@
 import asyncio, os, json, subprocess, time, signal
+from urllib.parse import urlparse
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get('BASE', 'http://localhost:8765/ilsolitoculo/')
@@ -33,7 +34,8 @@ async def apri(pw, env, passi, nome):
         r = await route.fetch()
         body = (await r.text()).replace('https://digonsptxuawnehebotw.supabase.co', 'http://localhost:8899')
         await route.fulfill(response=r, body=body)
-    await ctx.route('**/ilsolitoculo/', reroute)
+    # anche con ?sim=0 nell'indirizzo
+    await ctx.route(lambda u: urlparse(u).path.endswith('/ilsolitoculo/'), reroute)
     pg = await ctx.new_page()
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -746,6 +748,9 @@ async def main():
         }'''
 
         async def s19(pg):
+            # la simulazione della sola partita, con la sezione Simula spenta (?sim=0)
+            B0 = BASE + '?sim=0'
+            await pg.goto(B0); await pg.wait_for_timeout(400)
             await login(pg)
             # Home: il pulsante per la propria partita della giornata in corso
             assert await pg.locator('#view [data-sim]').count() == 1, 'manca «Simula la tua partita» in Home'
@@ -805,7 +810,7 @@ async def main():
             assert await pg.locator('[data-sim-pan="casa"]').is_visible() and await pg.locator('[data-sim-pan="casa"] .sim-r').count() >= 11
             # resta nel browser: si ricarica la pagina e si riapre da Giornata → Partite
             await pg.reload(); await pg.wait_for_timeout(1200)
-            await pg.goto(BASE + '#/giornata'); await pg.wait_for_timeout(900)
+            await pg.goto(B0 + '#/giornata'); await pg.wait_for_timeout(900)
             await pg.click('#view .chip[data-gio="14"]'); await pg.wait_for_timeout(700)
             nota = await pg.inner_text('#view')
             assert 'simulare il risultato' in nota, nota[:300]
@@ -822,13 +827,13 @@ async def main():
             assert await pg.is_checked('[data-sim-campo]')
             await pg.click('.sheet [data-act="close"]')
             # Schiera: il pulsante nella sezione
-            await pg.goto(BASE + '#/schiera'); await pg.wait_for_timeout(1200)
+            await pg.goto(B0 + '#/schiera'); await pg.wait_for_timeout(1200)
             assert await pg.locator('#simBtn').is_visible(), 'manca «Simula la partita» in Schiera'
             await pg.click('#simBtn'); await pg.wait_for_timeout(900)
             assert 'simulazione' in await pg.inner_text('.sheet .sheet-h')
             await pg.click('.sheet [data-act="close"]')
             # un'altra partita della giornata in corso si simula; una giornata giocata no
-            await pg.goto(BASE + '#/giornata'); await pg.wait_for_timeout(700)
+            await pg.goto(B0 + '#/giornata'); await pg.wait_for_timeout(700)
             await pg.click('#view .chip[data-gio="14"]'); await pg.wait_for_timeout(700)
             await pg.click('#view .match:has-text("Giuseppe")'); await pg.wait_for_timeout(800)
             await pg.click('.sheet [data-sim]'); await pg.wait_for_timeout(900)
@@ -916,5 +921,92 @@ async def main():
             assert await vuoto.get_attribute('data-esito') == 'ufficio' and '3 d’ufficio' in await vuoto.inner_text()
             print('  posto vuoto:', (await vuoto.inner_text()).replace(chr(10), ' '), '|', c['mostrato'])
         await apri(pw, {'PRELOAD': '1', 'VUOTO': '1', 'MD': '16'}, s22, '22 simulazione: posto vuoto')
+
+        # 23) Simula a giornata cominciata: riquadro, sezione, se finisse così, La sfida,
+        # pulsante fisso, voti scritti che contano ovunque e restano
+        async def s23(pg):
+            await login(pg); await pg.wait_for_timeout(1500)
+            lb = pg.locator('#liveBox')
+            assert await lb.is_visible() and not await pg.locator('#schieraBig').is_visible(), 'manca il riquadro della giornata in corso'
+            t = await lb.inner_text()
+            assert 'GIORNATA 14' in t.upper() and 'Simula' in t and 'Schiera' in t, t
+            assert await pg.locator('#liveBox .lv-dot').count() == 1, 'con i voti ufficiali c’è il pallino'
+            # in Home il pulsante non c'è finché si vede il riquadro
+            assert not await pg.locator('#simFab').is_visible()
+            # in Classifiche c'è; scorrendo in giù scivola via, in su torna
+            await pg.goto(BASE + '#/classifiche'); await pg.wait_for_timeout(1200)
+            fab = pg.locator('#simFab')
+            assert await fab.is_visible() and await fab.get_attribute('href') == '#/simula'
+            for _ in range(6): await pg.mouse.wheel(0, 80); await pg.wait_for_timeout(60)
+            await pg.wait_for_timeout(500)
+            assert 'via' in (await fab.get_attribute('class')), 'scorrendo in giù il pulsante resta'
+            for _ in range(3): await pg.mouse.wheel(0, -40); await pg.wait_for_timeout(60)
+            await pg.wait_for_timeout(500)
+            assert 'via' not in (await fab.get_attribute('class')), 'scorrendo in su il pulsante non torna'
+            # la sezione Simula
+            await fab.click(); await pg.wait_for_timeout(1500)
+            assert await pg.locator('.lv-card .lv-score').count() == 1 and await pg.locator('#view .lv-row').count() == 3
+            assert not await pg.locator('#simFab').is_visible(), 'in Simula il pulsante non serve'
+            prima = (await pg.inner_text('.lv-card .lv-score .ris b')).strip()
+            schede = await pg.eval_on_selector_all('[data-sefin]', 'l => l.map(x => x.dataset.sefin)')
+            assert schede == ['camp', 'cdl', 'coppa', 'playoff'], schede
+            await pg.click('[data-sefin="coppa"]'); await pg.wait_for_timeout(200)
+            coppa = pg.locator('[data-sefin-pan="coppa"]')
+            assert await coppa.is_visible() and await coppa.locator('tbody tr').count() == 8 and await coppa.locator('.match').count() == 4
+            await pg.click('[data-sefin="playoff"]'); await pg.wait_for_timeout(200)
+            assert await pg.locator('[data-sefin-pan="playoff"] .match').count() == 4
+            # voti scritti: due avversari che devono ancora giocare
+            await pg.click('.lv-card [data-sim]'); await pg.wait_for_timeout(1000)
+            ids = await pg.eval_on_selector_all('.sim-pan:not([hidden]) [data-sim-fv]', 'l => l.slice(0, 4).map(i => i.dataset.simFv)')
+            assert len(ids) >= 4, ids
+            for pid in ids: await pg.fill(f'.sim-pan:not([hidden]) [data-sim-fv="{pid}"]', '4')
+            await pg.wait_for_timeout(400)
+            await pg.click('.sheet [data-act="close"]'); await pg.wait_for_timeout(1200)
+            dopo = (await pg.inner_text('.lv-card .lv-score .ris b')).strip()
+            assert '4 voti tuoi' in await pg.inner_text('.lv-tuoi')
+            print('  la tua partita:', prima, '→', dopo, 'con 4 voti tuoi')
+            # restano: si ricarica
+            await pg.reload(); await pg.wait_for_timeout(2500)
+            assert '4 voti tuoi' in await pg.inner_text('.lv-tuoi') and (await pg.inner_text('.lv-card .lv-score .ris b')).strip() == dopo
+            # il riquadro della Home li conta
+            await pg.goto(BASE + '#/'); await pg.wait_for_timeout(1200)
+            assert '4 voti tuoi' in await pg.inner_text('#liveBox')
+            # Schiera: si apre su La sfida; i voti tuoi in blu; un giocatore si tocca
+            await pg.goto(BASE + '#/schiera'); await pg.wait_for_timeout(1800)
+            assert await pg.get_attribute('[data-sfida="sfida"]', 'aria-pressed') == 'true' and not await pg.locator('#app').is_visible()
+            assert await pg.locator('#sfidaTop .prow.lv-tuo').count() >= 1
+            await pg.click('#sfidaTop .prow.lv-pol >> nth=0'); await pg.wait_for_timeout(1200)
+            assert await pg.locator('.sheet .sim-r.lv-qui').count() == 1
+            await pg.click('.sheet [data-act="close"]'); await pg.wait_for_timeout(400)
+            await pg.click('[data-sfida="form"]'); await pg.wait_for_timeout(500)
+            assert await pg.locator('#app').is_visible() and not await pg.locator('#sfidaTop .lv-card').count()
+            # si tolgono tutti
+            await pg.goto(BASE + '#/simula'); await pg.wait_for_timeout(1500)
+            await pg.click('[data-sim-togli]'); await pg.wait_for_timeout(1000)
+            assert not await pg.locator('.lv-tuoi').count() and (await pg.inner_text('.lv-card .lv-score .ris b')).strip() == prima
+            # con ?sim=0 il sito torna alla sola simulazione della partita
+            await pg.goto(BASE + '?sim=0#/'); await pg.wait_for_timeout(1800)
+            assert not await pg.locator('#liveBox').is_visible() and await pg.locator('#schieraBig').is_visible()
+            print('  riquadro, pulsante, Simula, coppe, La sfida, voti tuoi che restano; ?sim=0 la spegne')
+        await apri(pw, {'PRELOAD': '1', 'MD': '16', 'LOCKED': '1', 'TUTTE': '1', 'VOTI': VOTI, 'VOTI_SQUADRE': 'Atalanta,Bologna,Cagliari,Como,Fiorentina,Genoa,Inter,Juventus'}, s23, '23 simula: giornata cominciata')
+
+        # 24) Simula prima del fischio: il riquadro resta quello di Schiera, la sezione c'è
+        async def s24(pg):
+            await login(pg); await pg.wait_for_timeout(1500)
+            assert await pg.locator('#schieraBig').is_visible() and not await pg.locator('#liveBox').is_visible()
+            assert not await pg.locator('#simFab').count() or not await pg.locator('#simFab').is_visible()
+            assert await pg.locator('#view [data-sim]').count() == 1, 'prima del fischio resta «Simula la tua partita»'
+            await pg.click('#altroBtn'); await pg.wait_for_timeout(600)
+            prima = await pg.inner_text('.altro-grid a >> nth=0')
+            assert 'SIMULA' in prima.upper(), prima
+            await pg.click('.altro-grid a >> nth=0'); await pg.wait_for_timeout(1500)
+            assert await pg.locator('.lv-card .lv-score .vs').count() == 1, 'senza voti: vs'
+            assert await pg.locator('.lv-card .lv-dot').count() == 0, 'senza voti ufficiali niente pallino'
+            assert 'Scrivi i voti' in await pg.inner_text('#view')
+            # in Schiera niente La sfida prima del fischio
+            await pg.goto(BASE + '#/schiera'); await pg.wait_for_timeout(1500)
+            assert not await pg.locator('#sfidaTop').is_visible() and await pg.locator('#app').is_visible()
+            print('  prima del fischio: riquadro di Schiera, Simula in Altro, niente La sfida')
+        await apri(pw, {'PRELOAD': '1', 'MD': '16', 'TUTTE': '1'}, s24, '24 simula: prima del fischio')
 
 asyncio.run(main())
