@@ -154,6 +154,7 @@ const errore = (res, code, message) => json(res, 400, { code, message });
 // Fantacalcio.it. VOTI=file.xlsx per partire già carichi (VOTI_SQUADRE=Atalanta,Bologna… per
 // tenere solo quelle squadre, come a giornata in corso); NOVOTI = 14 non eseguito
 const voti_live = [], voti_live_meta = [];
+const sim_voti = []; let sim_voti_chiamate = 0;
 // gli id dei giocatori come li usa il finto Supabase di Schiera (quello delle formazioni salvate)
 const idSchiera = id => { const x = /^pl-team-(.+)-(\d+)$/.exec(id); return !x ? id : x[1] === 'Valerio' ? 'pl-' + x[2] : 'pl-' + x[1] + '-' + x[2]; };
 function caricaVoti(p) {
@@ -270,6 +271,29 @@ http.createServer((req, res) => {
       voti_live.length = 0; voti_live_meta.length = 0;
       return json(res, 200, null);
     }
+    // ---- voti scritti in Simula, legati all'account (db/16): qui c'è un solo utente.
+    // NOSIM16 = 16 non eseguito; GET /__sim_voti li mostra alle prove
+    if (process.env.NOSIM16 && (p === '/rest/v1/rpc/salva_sim_voti' || (m && m[1] === 'sim_voti'))) {
+      return json(res, 404, m ? { code: 'PGRST205', message: "Could not find the table 'public.sim_voti' in the schema cache" }
+        : { code: 'PGRST202', message: 'Could not find the function public.salva_sim_voti in the schema cache' });
+    }
+    if (p === '/__sim_voti') return json(res, 200, sim_voti);
+    if (m && m[1] === 'sim_voti') {
+      const md = +String(q.matchday || '').replace('eq.', '');
+      return json(res, 200, sim_voti.filter(x => !md || x.matchday === md).map(x => ({ matchday: x.matchday, dati: x.dati, updated_at: x.updated_at })));
+    }
+    if (p === '/rest/v1/rpc/salva_sim_voti') {
+      const md = +b.p_matchday, d = b.p_dati || {};
+      if (!(md >= 1 && md <= 38) || typeof d !== 'object') return json(res, 400, { code: 'P0016', message: 'Voti non validi' });
+      let r = sim_voti.find(x => x.matchday === md);
+      if (!r) sim_voti.push(r = { matchday: md });
+      r.dati = { voti: d.voti || {}, campo: d.campo || {} };
+      r.updated_at = new Date().toISOString().replace('Z', '123+00:00');
+      for (let i = sim_voti.length - 1; i >= 0; i--) if (sim_voti[i].matchday < md - 2) sim_voti.splice(i, 1);
+      sim_voti_chiamate++;
+      return json(res, 200, r.updated_at);
+    }
+    if (p === '/__sim_chiamate') return json(res, 200, sim_voti_chiamate);
     // ---- mercato
     if (process.env.NOMERCATO && (p.startsWith('/rest/v1/rpc/mercato_') || (m && ['listone', 'market_ops'].includes(m[1])))) {
       return json(res, 404, m && !p.includes('/rpc/') ? { code: 'PGRST205', message: "Could not find the table 'public." + m[1] + "' in the schema cache" }

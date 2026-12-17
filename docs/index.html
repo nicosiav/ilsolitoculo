@@ -5427,6 +5427,7 @@ window.SCHIERA_EMBED = true;
 
   async function caricaBase() {
     const uid = (SB.user() || {}).id || ((await SB.me()) || {}).id;
+    S.uid = uid;
     const prof = (await SB.select('profiles', 'select=display_name,role,team_id&id=eq.' + uid))[0];
     if (!prof) throw new SB.SbError('Profilo non trovato: scrivi all’amministratore.', 'no_profile');
     S.profile = prof;
@@ -6028,15 +6029,93 @@ window.SCHIERA_EMBED = true;
   // voti ufficiali che l'amministratore carica dall'Excel di Fantacalcio.it
   // (db/14_voti_live.sql), quelli scritti da chi simula e il 6 politico per tutti gli
   // altri. Il calcolo (sostituzioni, fattore campo, bonus modulo, gol) è in simula.js.
-  // I voti scritti restano solo in questo browser, per la giornata.
+  // I voti scritti sono legati all'account: stanno nel database (db/16_simula_voti.sql:
+  // privati, ognuno legge e scrive solo i suoi) e in una copia nel browser, così il
+  // calcolo resta immediato e, se il database non risponde, non si perde niente.
   const simulabile = r => !!(r && !r.giocata && S.md && r.serie_a === S.md.id && window.Simula);
-  const SIM = 'ilsolitoculo:simula:v1';
-  function simMemoria(md) {
+  const SIM_V1 = 'ilsolitoculo:simula:v1';
+  const simChiave = () => 'ilsolitoculo:simula:v2:' + (S.uid || 'anonimo');
+  function simLocale() {
     let x = null;
-    try { x = JSON.parse(localStorage.getItem(SIM)); } catch (e) { x = null; }
+    try { x = JSON.parse(localStorage.getItem(simChiave())); } catch (e) { x = null; }
+    if (!x && S.uid) {
+      // i voti scritti prima che finissero sull'account: li prende chi entra per primo
+      // da questo browser e al primo collegamento li carica nel database
+      try {
+        const v = JSON.parse(localStorage.getItem(SIM_V1));
+        if (v && v.voti) {
+          x = Object.assign({ campo: {} }, v, { t: Date.now(), sporco: true });
+          localStorage.setItem(simChiave(), JSON.stringify(x));
+        }
+        localStorage.removeItem(SIM_V1);
+      } catch (e) { /* ok */ }
+    }
+    return x;
+  }
+  function simMemoria(md) {
+    const x = simLocale();
     return x && x.md === md && x.voti ? Object.assign({ campo: {} }, x) : { md, voti: {}, campo: {} };
   }
-  const simSalva = x => { try { localStorage.setItem(SIM, JSON.stringify(x)); } catch (e) { /* ok */ } };
+  const simScrivi = x => { try { localStorage.setItem(simChiave(), JSON.stringify(x)); } catch (e) { /* ok */ } };
+  // ogni modifica: subito nel browser, nel database dopo un attimo (si scrive un voto
+  // dopo l'altro: una sola chiamata alla fine)
+  let tSimDb = 0;
+  function simSalva(x) {
+    const vecchio = simLocale();
+    const base = vecchio && vecchio.md === x.md ? vecchio.base || null : null;
+    simScrivi({ md: x.md, voti: x.voti || {}, campo: x.campo || {}, t: Date.now(), sporco: true, base });
+    clearTimeout(tSimDb);
+    tSimDb = setTimeout(simInvia, 800);
+  }
+  async function simInvia() {
+    clearTimeout(tSimDb);
+    const x = simLocale();
+    if (!x || !x.sporco || S.simDb === false || !window.SB || !SB.session()) return;
+    try {
+      const at = await SB.rpc('salva_sim_voti', { p_matchday: x.md, p_dati: { voti: x.voti, campo: x.campo } });
+      const y = simLocale();
+      // se nel frattempo si è scritto altro resta da mandare: parte col prossimo giro
+      if (y && y.md === x.md) simScrivi(Object.assign(y, { base: at, sporco: y.t !== x.t }));
+      S.simDb = true;
+    } catch (e) {
+      if (NON_CE(e)) S.simDb = false; // db/16 non ancora eseguito: si resta nel browser
+    }
+  }
+  // all'apertura (e quando si torna sulla pagina): vince la versione più recente tra
+  // quella nel database, magari scritta da un altro dispositivo, e quella nel browser
+  let simLetto = { md: 0, u: '', at: 0, p: null };
+  function caricaSimMem(md, forza) {
+    if (S.simDb === false || !window.SB || !SB.session()) return Promise.resolve(false);
+    if (!forza && simLetto.md === md && simLetto.u === S.uid && Date.now() - simLetto.at < 15000) return simLetto.p;
+    const p = (async () => {
+      let riga;
+      try { riga = (await SB.select('sim_voti', 'select=dati,updated_at&matchday=eq.' + md))[0] || null; }
+      catch (e) { if (NON_CE(e)) S.simDb = false; return false; }
+      S.simDb = true;
+      const loc = simLocale(), mio = loc && loc.md === md ? loc : null;
+      const rt = riga ? Date.parse(riga.updated_at) : 0;
+      const cambiataAltrove = riga && (!mio || !mio.base || rt > Date.parse(mio.base));
+      if (mio && mio.sporco && (!cambiataAltrove || (mio.t || 0) >= rt)) { await simInvia(); return false; }
+      if (!riga) { if (mio && Object.keys(mio.voti || {}).length + Object.keys(mio.campo || {}).length) { simSalva(mio); await simInvia(); } return false; }
+      if (!cambiataAltrove) return false;
+      const d = riga.dati || {};
+      simScrivi({ md, voti: d.voti || {}, campo: d.campo || {}, t: rt, sporco: false, base: riga.updated_at });
+      return true;
+    })();
+    simLetto = { md, u: S.uid, at: Date.now(), p };
+    return p;
+  }
+  const dettoSim = () => S.simDb
+    ? 'I tuoi voti si salvano sul tuo account: li ritrovi su ogni telefono o computer con cui entri, e nessun altro li vede.'
+    : 'I tuoi voti restano solo su questo dispositivo e nessun altro li vede.'
+      + (S.simDb === false && isAdmin() ? ' Per salvarli sull’account di ognuno esegui db/16_simula_voti.sql nel SQL Editor di Supabase.' : '');
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') { simInvia(); return; }
+    // con la simulazione di una partita aperta non si tocca niente: la si chiude e riapre
+    const d = S.cache && S.cache.diretta;
+    if (!d || $('#layer .sim')) return;
+    if (await caricaSimMem(d.r.serie_a, true)) ridisegnaVista();
+  });
 
   // i voti provvisori della giornata: sempre freschi (l'amministratore li ricarica durante il turno)
   async function votiLive(md) {
@@ -6130,7 +6209,7 @@ window.SCHIERA_EMBED = true;
     const r = S.rounds.find(x => x.id === round);
     if (!m || !r || !m.casa || !m.fuori) return;
     if (!simulabile(r)) { notice('La simulazione c’è solo per le partite della giornata in corso.'); return; }
-    const [ln, vl] = await Promise.all([salvate(r.serie_a), votiLive(r.serie_a)]);
+    const [ln, vl] = await Promise.all([salvate(r.serie_a), votiLive(r.serie_a), caricaSimMem(r.serie_a)]);
     const K = window.Fantacalcio.chiave;
     const mia = S.team && (m.casa === S.team.id || m.fuori === S.team.id);
     const sim = S.sim = {
@@ -6155,7 +6234,7 @@ window.SCHIERA_EMBED = true;
         <div class="chips sq-sel" role="group" aria-label="Squadra" style="--col:2;grid-template-columns:repeat(2,minmax(0,1fr))">${chip('casa', m.casa)}${chip('fuori', m.fuori)}</div>
         <div class="sim-pan" data-sim-pan="casa"${sim.lato === 'casa' ? '' : ' hidden'}>${pannelloSim(sim.la, sim, 'casa')}</div>
         <div class="sim-pan" data-sim-pan="fuori"${sim.lato === 'fuori' ? '' : ' hidden'}>${pannelloSim(sim.lb, sim, 'fuori')}</div>
-        <p class="small muted" style="margin:10px 0 0">Scrivi il fantavoto di chi deve ancora giocare (voto più bonus e malus), oppure «s.v.» se non gioca. Chi lasci vuoto prende il 6 politico. I voti ufficiali non si cambiano. ${DIRETTA ? 'Quello che scrivi conta anche in Simula, in Giornata, in La sfida e nel riquadro della Home, ma ' : 'Quello che scrivi '}resta solo su questo dispositivo e nessun altro lo vede.</p>
+        <p class="small muted" style="margin:10px 0 0">Scrivi il fantavoto di chi deve ancora giocare (voto più bonus e malus), oppure «s.v.» se non gioca. Chi lasci vuoto prende il 6 politico. I voti ufficiali non si cambiano. ${DIRETTA ? 'Quello che scrivi conta anche in Simula, in Giornata, in La sfida e nel riquadro della Home. ' : ''}${dettoSim()}</p>
         <p class="small muted" style="margin:6px 0 0">${fonte}</p>
       </div>
       <div class="sheet-f"><button type="button" class="btn btn-ghost" data-act="close">Chiudi</button><button type="button" class="btn btn-ghost" data-sim-azzera>Azzera</button><button type="button" class="btn btn-primary" data-sim-go>Simula punteggio</button></div>`);
@@ -6308,8 +6387,8 @@ window.SCHIERA_EMBED = true;
 
   // ------------------------------------------------- la simulazione della giornata in corso
   // Tutte le partite della giornata in corso calcolate con i voti ufficiali (quando
-  // l'amministratore li carica), poi quelli che chi guarda ha scritto (solo su questo
-  // dispositivo), poi il 6 politico. La sezione Simula c'è per tutta la giornata; dal primo
+  // l'amministratore li carica), poi quelli che chi guarda ha scritto (sul suo account,
+  // visibili solo a lui), poi il 6 politico. La sezione Simula c'è per tutta la giornata; dal primo
   // fischio prende risalto: il riquadro verde della Home mostra la tua partita e porta a
   // Simula, Giornata → Partite apre sulla giornata in corso con i risultati simulati, in
   // Schiera c'è «La sfida» accanto alla formazione, e al telefono un pulsante fisso porta a
@@ -6323,7 +6402,7 @@ window.SCHIERA_EMBED = true;
   async function datiDiretta() {
     const r = roundCorrente();
     if (!simulabile(r)) return null;
-    const [ln, vl] = await Promise.all([salvate(r.serie_a), votiLive(r.serie_a)]);
+    const [ln, vl] = await Promise.all([salvate(r.serie_a), votiLive(r.serie_a), caricaSimMem(r.serie_a)]);
     return { r, ln, vl, voti: !!(vl.meta && (vl.meta.squadre || []).length) };
   }
   function calcolaDiretta(x) {
@@ -6430,7 +6509,7 @@ window.SCHIERA_EMBED = true;
         <div class="sec-h"><h2>${puntinoSe(d)}La tua partita</h2><span>giornata ${d.r.id} · ${d.r.serie_a}ª di Serie A</span></div>
         ${tabelloneLive(mia, d)}
         <div class="lv-azioni${d.avviata ? '' : ' uno'}"><button type="button" class="btn btn-primary" ${dSim(mia)}>Scrivi i voti</button>${d.avviata ? '<button type="button" class="btn" data-vai="schiera">Voti per giocatore</button>' : ''}</div>
-        <p class="small muted" style="margin:0">${d.voti ? 'Voti ufficiali: ' + esc(fonteLive(d)) + '. ' : ''}Contano i voti ufficiali, quando l’amministratore li carica, poi quelli che scrivi tu, poi il 6 politico. I tuoi voti restano su questo dispositivo e nessun altro li vede.</p>
+        <p class="small muted" style="margin:0">${d.voti ? 'Voti ufficiali: ' + esc(fonteLive(d)) + '. ' : ''}Contano i voti ufficiali, quando l’amministratore li carica, poi quelli che scrivi tu, poi il 6 politico. ${esc(dettoSim())}</p>
         ${d.tuoi ? `<p class="small lv-tuoi">${d.scritti ? esc(nVoti(d.scritti)) + ' in questa giornata' : 'Hai cambiato il fattore campo'} · <button type="button" class="linkish" data-sim-togli>Toglili</button></p>` : ''}
       </div>` : ''}
       <div class="card">

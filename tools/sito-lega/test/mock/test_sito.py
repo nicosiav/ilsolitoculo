@@ -52,6 +52,26 @@ async def apri(pw, env, passi, nome):
         srv.wait()
 
 
+# un altro telefono o computer con lo stesso account: un contesto nuovo dello stesso browser
+async def altro_dispositivo(pg):
+    ctx = await pg.context.browser.new_context(viewport={'width': 390, 'height': 900}, is_mobile=True, has_touch=True, service_workers='block')
+
+    async def reroute(route):
+        r = await route.fetch()
+        body = (await r.text()).replace('https://digonsptxuawnehebotw.supabase.co', 'http://localhost:8899')
+        await route.fulfill(response=r, body=body)
+    await ctx.route(lambda u: urlparse(u).path.endswith('/ilsolitoculo/'), reroute)
+    p2 = await ctx.new_page()
+    await p2.goto(BASE)
+    await p2.wait_for_timeout(500)
+    return p2
+
+
+def sim_voti():
+    import urllib.request
+    return json.loads(urllib.request.urlopen('http://localhost:8899/__sim_voti', timeout=2).read())
+
+
 async def login(pg):
     await pg.fill('#email', 'valerio@test.it')
     await pg.fill('#password', 'giusta')
@@ -1008,5 +1028,73 @@ async def main():
             assert not await pg.locator('#sfidaTop').is_visible() and await pg.locator('#app').is_visible()
             print('  prima del fischio: riquadro di Schiera, Simula in Altro, niente La sfida')
         await apri(pw, {'PRELOAD': '1', 'MD': '16', 'TUTTE': '1'}, s24, '24 simula: prima del fischio')
+
+        LIVE = {'PRELOAD': '1', 'MD': '16', 'LOCKED': '1', 'TUTTE': '1', 'VOTI': VOTI, 'VOTI_SQUADRE': 'Atalanta,Bologna,Cagliari,Como,Fiorentina,Genoa,Inter,Juventus'}
+
+        # 25) I voti scritti seguono l'account: scritti al telefono, si ritrovano sul
+        # computer; tolti da lì, spariscono anche al telefono. Quelli rimasti nel browser
+        # da prima (v1) si caricano sull'account al primo accesso.
+        async def s25(pg):
+            await login(pg); await pg.wait_for_timeout(1500)
+            await pg.goto(BASE + '#/simula'); await pg.wait_for_timeout(1500)
+            prima = (await pg.inner_text('.lv-card .lv-score .ris b')).strip()
+            assert 'si salvano sul tuo account' in await pg.inner_text('#view')
+            await pg.click('.lv-card [data-sim]'); await pg.wait_for_timeout(1000)
+            assert 'si salvano sul tuo account' in await pg.inner_text('.sheet')
+            ids = await pg.eval_on_selector_all('.sim-pan:not([hidden]) [data-sim-fv]', 'l => l.slice(0, 4).map(i => i.dataset.simFv)')
+            for pid in ids: await pg.fill(f'.sim-pan:not([hidden]) [data-sim-fv="{pid}"]', '4')
+            await pg.click('.sheet [data-sim-campo]')
+            await pg.wait_for_timeout(1500)
+            r = sim_voti()
+            assert len(r) == 1 and r[0]['matchday'] == 16 and sorted(r[0]['dati']['voti']) == sorted(ids), r
+            assert list(r[0]['dati']['campo'].values()) == [False], r
+            await pg.click('.sheet [data-act="close"]'); await pg.wait_for_timeout(1200)
+            dopo = (await pg.inner_text('.lv-card .lv-score .ris b')).strip()
+            # l'altro dispositivo: niente nel suo browser, i voti arrivano dall'account
+            p2 = await altro_dispositivo(pg)
+            await login(p2); await p2.wait_for_timeout(1500)
+            await p2.goto(BASE + '#/simula'); await p2.wait_for_timeout(1800)
+            assert '4 voti tuoi' in await p2.inner_text('.lv-tuoi'), await p2.inner_text('#view')
+            assert (await p2.inner_text('.lv-card .lv-score .ris b')).strip() == dopo
+            await p2.click('.lv-card [data-sim]'); await p2.wait_for_timeout(1000)
+            assert not await p2.locator('.sheet [data-sim-campo]').is_checked(), 'il fattore campo tolto non è arrivato'
+            assert await p2.input_value(f'.sheet [data-sim-fv="{ids[0]}"]') == '4'
+            await p2.click('.sheet [data-act="close"]'); await p2.wait_for_timeout(600)
+            print('  scritti al telefono, ritrovati sul computer:', prima, '→', dopo)
+            # dal computer si tolgono tutti; al telefono, tornando sulla pagina, spariscono
+            await p2.click('[data-sim-togli]'); await p2.wait_for_timeout(1500)
+            assert sim_voti()[0]['dati'] == {'voti': {}, 'campo': {}}
+            await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(1500)
+            assert not await pg.locator('.lv-tuoi').count() and (await pg.inner_text('.lv-card .lv-score .ris b')).strip() == prima
+            print('  tolti dal computer, spariti anche al telefono')
+            # un browser con i voti di prima (solo nel browser): al primo accesso vanno sull'account
+            p3 = await altro_dispositivo(pg)
+            await p3.evaluate("id => localStorage.setItem('ilsolitoculo:simula:v1', JSON.stringify({ md: 16, voti: { [id]: 7.5 }, campo: {} }))", ids[1])
+            await login(p3); await p3.wait_for_timeout(1500)
+            await p3.goto(BASE + '#/simula'); await p3.wait_for_timeout(2500)
+            assert '1 voto tuo' in await p3.inner_text('.lv-tuoi')
+            assert sim_voti()[0]['dati']['voti'] == {ids[1]: 7.5}, sim_voti()
+            chiavi = await p3.evaluate("Object.keys(localStorage).filter(k => k.startsWith('ilsolitoculo:simula'))")
+            assert chiavi == ['ilsolitoculo:simula:v2:u1'], chiavi
+            # e il primo dispositivo li vede
+            await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(1500)
+            assert '1 voto tuo' in await pg.inner_text('.lv-tuoi')
+            print('  voti rimasti nel browser caricati sull’account al primo accesso')
+        await apri(pw, LIVE, s25, '25 simula: voti legati all’account')
+
+        # 26) Senza db/16 i voti restano nel browser, come prima, e il sito lo dice
+        async def s26(pg):
+            await login(pg); await pg.wait_for_timeout(1500)
+            await pg.goto(BASE + '#/simula'); await pg.wait_for_timeout(1500)
+            assert 'restano solo su questo dispositivo' in await pg.inner_text('#view')
+            await pg.click('.lv-card [data-sim]'); await pg.wait_for_timeout(1000)
+            ids = await pg.eval_on_selector_all('.sim-pan:not([hidden]) [data-sim-fv]', 'l => l.slice(0, 2).map(i => i.dataset.simFv)')
+            for pid in ids: await pg.fill(f'.sim-pan:not([hidden]) [data-sim-fv="{pid}"]', '5')
+            await pg.wait_for_timeout(1200)
+            await pg.click('.sheet [data-act="close"]'); await pg.wait_for_timeout(1000)
+            await pg.reload(); await pg.wait_for_timeout(2500)
+            assert '2 voti tuoi' in await pg.inner_text('.lv-tuoi')
+            print('  senza 16: voti nel browser, restano col ricaricare')
+        await apri(pw, {**LIVE, 'NOSIM16': '1'}, s26, '26 simula: senza db/16')
 
 asyncio.run(main())

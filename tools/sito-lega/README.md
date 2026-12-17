@@ -154,8 +154,18 @@ d'ufficio, gli altri 0), fattore campo (+2 a chi gioca in casa, con un interrutt
 per toglierlo), bonus modulo dato all'avversario (3-4-3 +1,5 · 4-3-3 +1 · 3-5-2
 +0,5 · 4-4-2 0 · 5-3-2 −0,5 · 4-5-1 −1 · 5-4-1 −1,5), gol (66 = 1, poi uno ogni 6
 punti) e i casi particolari (sotto i 60, 0-0 con 6 punti di scarto, pari con 4
-punti di scarto: un gol in più, al massimo uno). I voti scritti restano solo nel
-browser di chi simula (per la giornata) e nessun altro li vede.
+punti di scarto: un gol in più, al massimo uno). I voti scritti si salvano
+sull'account di chi simula (tabella `sim_voti` di
+[`db/16_simula_voti.sql`](../../db/16_simula_voti.sql)): li ritrova su ogni
+telefono o computer con cui entra e nessun altro li vede. Il sito ne tiene una copia
+nel browser, così il calcolo è immediato: ogni modifica va subito nella copia e nel
+database dopo un attimo (una chiamata sola per una serie di voti scritti di fila).
+All'apertura, e quando si torna sulla pagina, vince la versione più recente tra
+quella del database (magari scritta da un altro dispositivo) e quella del browser; i
+voti rimasti nel browser da prima di 16 si caricano sull'account al primo accesso.
+La copia nel browser è per account, quindi chi entra dopo sullo stesso telefono non
+vede i voti dell'altro. Senza 16 (o se il database non risponde) i voti restano nel
+browser, come prima, e il sito lo dice.
 
 I **voti ufficiali** li carica l'amministratore: menu → **Carica i voti della
 giornata**, con l'Excel scaricato a mano dalla pagina dei voti di Fantacalcio.it
@@ -179,7 +189,7 @@ Altro, sul computer nella barra): la tua partita, le altre col risultato simulat
 punteggio della giornata), Coppa (classifica parallela e quarti) e Playoff (primo
 turno). Il calcolo usa i voti ufficiali se l'amministratore li ha caricati, poi i
 voti scritti da chi guarda, poi il 6 politico; un voto scritto vale subito
-dappertutto e resta nel browser per la giornata. Le partite senza nessun voto non
+dappertutto e resta sull'account per la giornata. Le partite senza nessun voto non
 spostano le classifiche; i gol reali contano solo i voti ufficiali; i crediti sono
 quelli di adesso. Dal primo fischio la sezione prende risalto: il riquadro verde
 della Home mostra la tua partita (sotto, la striscia per Schiera con il conto alla

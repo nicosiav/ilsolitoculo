@@ -125,6 +125,14 @@ Sono regole di Row Level Security: valgono anche se qualcuno chiama il database 
      `import_voti_live()` (sostituisce il caricamento precedente, anche di
      un'altra giornata) e li toglie con `svuota_voti_live()`. Va eseguito dopo
      `12_scadenze.sql`; si può rieseguire.
+   - `16_simula_voti.sql` — i voti scritti in Simula legati all'account:
+     `sim_voti` (una riga per account e giornata di Serie A, con i fantavoti
+     scritti e i fattori campo tolti), privata con la row level security (ognuno
+     legge e scrive solo la sua riga, l'amministratore compreso), e
+     `salva_sim_voti(p_matchday, p_dati)` che la sostituisce e cancella le giornate
+     vecchie di quell'account. Senza, il sito tiene i voti nel browser. Va eseguito
+     dopo `14_voti_live.sql`; si può rieseguire senza perdere i voti. (Il 15 è il
+     calcolo della giornata, in attesa.)
 3. In **Authentication → Sign In / Providers → Email** togli **Allow new users to sign up**: la chiave `anon` è pubblica, quindi senza questo chiunque potrebbe crearsi un account.
 4. Crea gli account dei partecipanti e collegali alle squadre: vedi
    [Aggiungere i partecipanti](#aggiungere-i-partecipanti) qui sotto.

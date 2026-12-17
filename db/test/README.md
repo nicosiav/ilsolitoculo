@@ -95,3 +95,11 @@ carica e toglie (`P0005`), solo i giocatori in rosa e una riga per giocatore, il
 (giornata sconosciuta `P0016`, file senza partite `P0006`) che non toccano i voti
 caricati, il caricamento che sostituisce il precedente anche di un'altra giornata,
 i permessi (chi gioca legge e non scrive, `anon` niente) e lo script rieseguibile.
+
+`08_prova_sim_voti.sql` prova `16_simula_voti.sql` (database con 00 e db/01, 02,
+16): una riga per account e giornata, il salvataggio che sostituisce quello di
+prima, la privacy (un altro account non legge, non cambia e non cancella le righe
+altrui, e non può scriverne a nome di un altro: `42501`), la pulizia delle giornate
+vecchie solo per quell'account, i rifiuti (senza accesso `P0005`, giornata fuori da
+1–38 o dati non validi `P0016`), i permessi (`anon` niente) e lo script
+rieseguibile senza perdere i voti.
