@@ -103,3 +103,15 @@ altrui, e non può scriverne a nome di un altro: `42501`), la pulizia delle gior
 vecchie solo per quell'account, i rifiuti (senza accesso `P0005`, giornata fuori da
 1–38 o dati non validi `P0016`), i permessi (`anon` niente) e lo script
 rieseguibile senza perdere i voti.
+
+`09_prova_sebot.sql` prova `17_sebot.sql` (database con 00 e db/01, 02, 04, 05, 06,
+08, 10, 11, 12, 17): le ore degli invii in ora italiana (mail e notifica il giorno
+prima alle 9 e alle 14, l'altra un'ora prima del primo blocco), anche la vigilia del
+cambio d'ora e nei turni infrasettimanali, niente promemoria per le giornate di Serie
+A senza giornata di lega, cosa c'è da mandare ora per ora (la notifica del giorno
+prima salta se è già l'ultima ora, niente dopo il primo blocco), la presa in carico
+senza doppioni, i 6 tentativi, l'invio rimasto a metà, i destinatari, le iscrizioni
+alle notifiche (validazione, dispositivo che passa a un altro account, ognuno vede e
+toglie solo le sue, chiavi leggibili solo dal server), i permessi e lo script
+rieseguibile. La funzione `sebot` si prova dall'inizio alla fine con
+`supabase/functions/sebot/test/prova.mjs` sullo stesso database.

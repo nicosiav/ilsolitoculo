@@ -72,6 +72,41 @@ def sim_voti():
     return json.loads(urllib.request.urlopen('http://localhost:8899/__sim_voti', timeout=2).read())
 
 
+# Le notifiche nel browser della prova: niente servizio di notifiche vero, quindi un finto
+# PushManager (iscrizione, chiave, disiscrizione) e un finto permesso, che restano fra un
+# caricamento e l'altro. standalone = app installata; ios = iPhone in Safari, senza app
+def finto_push(standalone=True, ios=False, perm=None):
+    return r"""(() => {
+  const L = localStorage, F = window.__finto = { richieste: +(L.getItem('__f_rich') || 0), chiavi: JSON.parse(L.getItem('__f_chiavi') || '[]'), tolte: +(L.getItem('__f_tolte') || 0) };
+  if (%(perm)s) L.setItem('__f_perm', %(perm)s);
+  if (%(ios)s) {
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
+    delete window.PushManager;
+    return;
+  }
+  Object.defineProperty(Notification, 'permission', { get: () => L.getItem('__f_perm') || 'default', configurable: true });
+  Notification.requestPermission = async () => { L.setItem('__f_rich', ++F.richieste); L.setItem('__f_perm', L.getItem('__f_risposta') || 'granted'); return Notification.permission; };
+  const b64 = u => btoa(String.fromCharCode.apply(null, new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const da64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) %% 4)), c => c.charCodeAt(0));
+  const sub = () => { const x = JSON.parse(L.getItem('__f_sub') || 'null'); if (!x) return null; return {
+    endpoint: x.endpoint, options: { applicationServerKey: da64(x.chiave).buffer },
+    toJSON() { return { endpoint: x.endpoint, keys: { p256dh: 'B' + 'x'.repeat(86), auth: 'a'.repeat(22) } }; },
+    unsubscribe: async () => { L.removeItem('__f_sub'); L.setItem('__f_tolte', ++F.tolte); return true; } }; };
+  const pm = { getSubscription: async () => sub(),
+    subscribe: async o => { const k = b64(o.applicationServerKey); F.chiavi.push(k); L.setItem('__f_chiavi', JSON.stringify(F.chiavi));
+      L.setItem('__f_sub', JSON.stringify({ endpoint: 'https://fcm.googleapis.com/fcm/send/prova-' + F.chiavi.length, chiave: k })); return sub(); } };
+  const reg = { pushManager: pm, scope: location.origin + '/ilsolitoculo/' };
+  Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(reg), register: async () => reg, addEventListener() {} }, configurable: true });
+  if (%(standalone)s) { const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => /display-mode: *standalone/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : mm(q); }
+})();""" % {'standalone': 'true' if standalone else 'false', 'ios': 'true' if ios else 'false', 'perm': repr(perm) if perm else 'null'}
+
+
+def sebot_stato():
+    import urllib.request
+    return json.loads(urllib.request.urlopen('http://localhost:8899/__sebot', timeout=2).read())
+
+
 async def login(pg):
     await pg.fill('#email', 'valerio@test.it')
     await pg.fill('#password', 'giusta')
@@ -1096,5 +1131,91 @@ async def main():
             assert '2 voti tuoi' in await pg.inner_text('.lv-tuoi')
             print('  senza 16: voti nel browser, restano col ricaricare')
         await apri(pw, {**LIVE, 'NOSIM16': '1'}, s26, '26 simula: senza db/16')
+
+        # 27) Sebot nell'app installata: l'invito in Home, il permesso, l'iscrizione con la chiave
+        # della funzione; dal menu si spegne e si riaccende; a ogni ingresso si rinnova
+        async def s27(pg):
+            await pg.context.add_init_script(finto_push(standalone=True))
+            await pg.reload(); await pg.wait_for_timeout(500)
+            await login(pg); await pg.wait_for_timeout(1500)
+            inv = pg.locator('.sebot-invito')
+            assert await inv.is_visible(), 'nell\'app installata c\'è l\'invito di Sebot'
+            assert 'Sebot' in await inv.inner_text() and await inv.locator('img.sebot-ico').count() == 1
+            await pg.click('.sebot-invito [data-sebot-attiva]'); await pg.wait_for_timeout(1200)
+            f = await pg.evaluate('window.__finto')
+            st = sebot_stato()
+            assert f['richieste'] == 1, f
+            assert len(st['iscrizioni']) == 1 and st['iscrizioni'][0]['endpoint'].startswith('https://fcm.googleapis.com/'), st
+            assert st['iscrizioni'][0]['dispositivo'].endswith('· app'), st['iscrizioni'][0]['dispositivo']
+            assert not await inv.count(), 'l\'invito sparisce'
+            assert 'Notifiche di Sebot attive' in await pg.inner_text('body')
+            # la chiave usata per iscriversi è quella della funzione
+            import urllib.request
+            k = json.loads(urllib.request.urlopen(urllib.request.Request('http://localhost:8899/functions/v1/sebot?azione=chiave', method='POST'), timeout=2).read())['chiave']
+            assert f['chiavi'] == [k], (f['chiavi'], k)
+            # si ricarica: niente invito, l'iscrizione si rinnova da sola (stessa, nessun permesso chiesto)
+            v0 = st['iscrizioni'][0]['vista_at']
+            await pg.reload(); await pg.wait_for_timeout(2500)
+            st = sebot_stato()
+            assert not await pg.locator('.sebot-invito').count() and len(st['iscrizioni']) == 1 and st['iscrizioni'][0]['vista_at'] > v0
+            assert (await pg.evaluate('window.__finto'))['richieste'] == 1
+            # dal menu: attive, si spengono, si riaccendono
+            await pg.click('#userBtn'); await pg.click('#sebotBtn'); await pg.wait_for_timeout(800)
+            sh = pg.locator('.sheet')
+            assert 'una mail il giorno prima alle 9' in await sh.inner_text() and 'valerio@test.it' in await sh.inner_text()
+            assert await pg.inner_text('[data-sebot-stato]') == 'Le notifiche sono attive su questo dispositivo.'
+            assert not await pg.locator('[data-sebot-prova]').count(), 'la prova è solo per l\'amministratore'
+            await pg.click('[data-sebot-tasto]'); await pg.wait_for_timeout(800)
+            assert sebot_stato()['iscrizioni'] == [] and (await pg.evaluate('window.__finto'))['tolte'] == 1
+            assert await pg.inner_text('[data-sebot-stato]') == 'Le notifiche non sono attive su questo dispositivo.'
+            assert await pg.inner_text('[data-sebot-tasto]') == 'Attiva le notifiche'
+            await pg.click('[data-sebot-tasto]'); await pg.wait_for_timeout(1000)
+            assert len(sebot_stato()['iscrizioni']) == 1 and await pg.inner_text('[data-sebot-tasto]') == 'Spegni le notifiche'
+            print('  invito in Home, permesso chiesto una volta, iscrizione con la chiave di Sebot, rinnovo, spegni e riaccendi')
+        await apri(pw, {'PRELOAD': '1'}, s27, '27 sebot: notifiche nell\'app')
+
+        # 28) Sebot dall'amministratore: la prova; e i casi senza notifiche (iPhone in Safari,
+        # notifiche bloccate)
+        async def s28(pg):
+            await pg.context.add_init_script(finto_push(standalone=False))
+            await pg.reload(); await pg.wait_for_timeout(500)
+            await login(pg); await pg.wait_for_timeout(1500)
+            assert not await pg.locator('.sebot-invito').count(), 'nel browser niente invito: c\'è il menu'
+            await pg.click('#userBtn'); await pg.click('#sebotBtn'); await pg.wait_for_timeout(800)
+            await pg.click('[data-sebot-prova]'); await pg.wait_for_timeout(1000)
+            esito = await pg.inner_text('[data-sebot-esito]')
+            assert esito == 'Mail mandata a valerio@test.it. Nessun tuo dispositivo ha le notifiche attive.', esito
+            assert sebot_stato()['prove'] == 1
+            await pg.click('[data-sebot-tasto]'); await pg.wait_for_timeout(1000)
+            await pg.click('[data-sebot-prova]'); await pg.wait_for_timeout(1000)
+            assert 'Notifiche: 1 su 1 dispositivo.' in await pg.inner_text('[data-sebot-esito]')
+            await pg.click('.sheet [data-act="close"]')
+            # notifiche bloccate
+            await pg.evaluate("localStorage.setItem('__f_perm', 'denied')"); await pg.reload(); await pg.wait_for_timeout(1500)
+            await pg.click('#userBtn'); await pg.click('#sebotBtn'); await pg.wait_for_timeout(800)
+            assert (await pg.inner_text('[data-sebot-stato]')).startswith('Le notifiche per questo sito sono bloccate.')
+            assert not await pg.locator('[data-sebot-tasto]').is_visible()
+            # iPhone in Safari, senza l'app
+            p2 = await altro_dispositivo(pg)
+            await p2.context.add_init_script(finto_push(ios=True))
+            await p2.reload(); await p2.wait_for_timeout(500)
+            await login(p2); await p2.wait_for_timeout(1500)
+            await p2.click('#userBtn'); await p2.click('#sebotBtn'); await p2.wait_for_timeout(800)
+            assert (await p2.inner_text('[data-sebot-stato]')).startswith('Sull’iPhone le notifiche arrivano solo all’app'), await p2.inner_text('[data-sebot-stato]')
+            assert not await p2.locator('[data-sebot-tasto]').is_visible()
+            print('  prova dell\'amministratore, notifiche bloccate, iPhone senza app')
+        await apri(pw, {'PRELOAD': '1', 'ADMIN': '1'}, s28, '28 sebot: prova e casi senza notifiche')
+
+        # 29) Sebot non ancora acceso (funzione non pubblicata, 17 non eseguito): lo dice
+        async def s29(pg):
+            await pg.context.add_init_script(finto_push(standalone=True))
+            await pg.reload(); await pg.wait_for_timeout(500)
+            await login(pg); await pg.wait_for_timeout(1500)
+            await pg.click('.sebot-invito [data-sebot-attiva]'); await pg.wait_for_timeout(1200)
+            t = await pg.inner_text('#notices')
+            assert 'Sebot non è ancora acceso: l’amministratore deve completare l’installazione.' in t, t
+            assert sebot_stato()['iscrizioni'] == []
+            print('  senza la funzione: messaggio chiaro, niente iscrizione')
+        await apri(pw, {'PRELOAD': '1', 'NOSEBOT': '1'}, s29, '29 sebot: non ancora acceso')
 
 asyncio.run(main())

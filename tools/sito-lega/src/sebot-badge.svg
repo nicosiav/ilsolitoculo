@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<mask id="m"><rect width="64" height="64" fill="#fff"/><circle cx="25" cy="37" r="3.9" fill="#000"/><circle cx="39" cy="37" r="3.9" fill="#000"/><path d="M26 45.2q6 4.2 12 0" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round"/><path d="M32 10.6l2.2 1.6-.85 2.6h-2.7l-.85-2.6z" fill="#000"/></mask>
+<g fill="#fff" mask="url(#m)"><line x1="32" y1="17" x2="32" y2="25" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="32" cy="13" r="4.4"/>
+<rect x="10.5" y="33" width="5" height="11" rx="2.5"/><rect x="48.5" y="33" width="5" height="11" rx="2.5"/><rect x="14" y="24.5" width="36" height="29" rx="10"/></g>
+</svg>

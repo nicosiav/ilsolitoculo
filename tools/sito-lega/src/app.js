@@ -297,6 +297,7 @@
     const dg = DIRETTA ? await diretta() : null, dl = dg && dg.avviata ? dg : null;
 
     return `<div class="stack">
+      ${invitoSebot()}
       <div class="card">
         <div class="sec-h"><h2>${esc(S.team ? bel(S.team.name) : 'La lega')}</h2><span>${esc(u.label || 'Giornata ' + u.id)} · ${giocate().length}/20</span></div>
         ${tiles}
@@ -3295,6 +3296,7 @@
     }
     await render();
     avvisaTabelleMancanti();
+    rinnovaSebot();
   }
 
   function avvisaTabelleMancanti() {
@@ -3303,6 +3305,167 @@
       ? 'Il database della stagione non c\u2019è ancora (manca ' + S.mancanti.join(', ') + '). Esegui db/08_stagione.sql nel SQL Editor di Supabase e ricarica: se le tabelle ci sono gi\u00e0, basta "notify pgrst, \'reload schema\';".'
       : 'Il sito è in attesa dei dati della stagione: l\u2019amministratore deve ancora completare l\u2019installazione.');
   }
+
+  // -------------------------------------------------------------------- Sebot
+  // Il promemoria della formazione (db/17_sebot.sql e la funzione "sebot"). La mail del
+  // giorno prima alle 9 arriva a tutti; le notifiche (il giorno prima alle 14 e un'ora prima
+  // che si blocchino i primi giocatori) arrivano sui dispositivi dove si attivano qui.
+  const SEBOT_NO = 'ilsolitoculo:sebot:no';                        // invito in Home chiuso
+  const sebotSi = () => 'ilsolitoculo:sebot:si:' + (S.uid || '');   // attivate su questo dispositivo
+  const standalone = () => !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const suIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* ok */ } } };
+  // 'ok' | 'bloccate' | 'ios-browser' (iPhone senza l'app sulla schermata Home) | 'no'
+  function pushStato() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return suIos() && !standalone() ? 'ios-browser' : 'no';
+    return Notification.permission === 'denied' ? 'bloccate' : 'ok';
+  }
+  const pushReg = () => Promise.race([navigator.serviceWorker.ready,
+    new Promise((_, no) => setTimeout(() => no(new Error('Il sito non è pronto per le notifiche: ricarica la pagina e riprova.')), 8000))]);
+  const b64uDa = s => { const t = s.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(t + '==='.slice((t.length + 3) % 4)), c => c.charCodeAt(0)); };
+  const b64uA = buf => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  // la chiave pubblica delle notifiche: la dà la funzione (e la crea la prima volta)
+  let sebotChiave = null;
+  async function chiaveSebot() {
+    if (sebotChiave) return sebotChiave;
+    let r;
+    try { r = await SB.fn('sebot', 'azione=chiave'); }
+    catch (e) {
+      if (e && (e.status === 404 || /not.?found/i.test(e.message || ''))) {
+        const x = new Error(isAdmin() ? 'Sebot non è ancora acceso: pubblica la funzione «sebot» ed esegui db/17_sebot.sql (istruzioni in supabase/functions/README.md).'
+          : 'Sebot non è ancora acceso: l’amministratore deve completare l’installazione.');
+        x.spento = true; throw x;
+      }
+      throw e;
+    }
+    if (!r || !r.chiave) throw new Error('Sebot non ha risposto: riprova fra un po’.');
+    return (sebotChiave = r.chiave);
+  }
+  function nomeDispositivo() {
+    const ua = navigator.userAgent;
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'computer';
+    const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+    return os + (standalone() ? ' · app' : br ? ' · ' + br : '');
+  }
+  // attiva (o rinnova) le notifiche su questo dispositivo. chiedi: solo da un tocco, perché
+  // il permesso il browser lo chiede solo lì
+  async function iscriviSebot(chiedi) {
+    if (pushStato() !== 'ok') return pushStato();
+    if (Notification.permission === 'default') {
+      if (!chiedi) return 'no';
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') return p === 'denied' ? 'bloccate' : 'no';
+    }
+    const [reg, chiave] = await Promise.all([pushReg(), chiaveSebot()]);
+    let sub = await reg.pushManager.getSubscription();
+    // chiave cambiata sul server: l'iscrizione vecchia non serve più
+    const k = sub && sub.options && sub.options.applicationServerKey;
+    if (sub && k && b64uA(k) !== chiave) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uDa(chiave) });
+    const j = sub.toJSON();
+    await SB.rpc('sebot_iscrivi', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_dispositivo: nomeDispositivo() });
+    ls.set(sebotSi(), '1');
+    return 'attive';
+  }
+  async function spegniSebot() {
+    const reg = await pushReg();
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await SB.rpc('sebot_disiscrivi', { p_endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+    }
+    ls.set(sebotSi(), null);
+  }
+  async function sebotAttive() {
+    if (pushStato() !== 'ok' || Notification.permission !== 'granted') return false;
+    try { return !!(await (await pushReg()).pushManager.getSubscription()) && !!ls.get(sebotSi()); } catch (e) { return false; }
+  }
+  // a ogni ingresso: chi le ha attivate qui le rinnova in silenzio (chiave nuova, iscrizione
+  // scaduta, dispositivo passato a un altro account)
+  let sebotRinnovate = false;
+  function rinnovaSebot() {
+    if (sebotRinnovate || !ls.get(sebotSi()) || pushStato() !== 'ok' || Notification.permission !== 'granted') return;
+    sebotRinnovate = true;
+    iscriviSebot(false).catch(e => console.warn('Sebot:', e && e.message));
+  }
+
+  const SEBOT_ICONA = '<img class="sebot-ico" src="icons/sebot-192.png" alt="" width="44" height="44">';
+  // l'invito in Home: solo nell'app installata, finché non si risponde
+  function invitoSebot() {
+    if (!standalone() || pushStato() !== 'ok' || Notification.permission !== 'default' || ls.get(SEBOT_NO)) return '';
+    return `<div class="card sebot-invito">${SEBOT_ICONA}<div><b>Sebot</b> ti ricorda di schierare: il giorno prima della giornata e un’ora prima che si blocchino i primi giocatori.
+      <div class="sebot-azioni"><button type="button" class="btn btn-primary" data-sebot-attiva>Attiva le notifiche</button><button type="button" class="btn btn-ghost" data-sebot-no>Non ora</button></div></div></div>`;
+  }
+
+  const SEBOT_TESTI = {
+    attive: 'Le notifiche sono attive su questo dispositivo.',
+    bloccate: 'Le notifiche per questo sito sono bloccate. Riattivale dalle impostazioni del browser (o del telefono, se usi l’app), poi torna qui.',
+    'ios-browser': 'Sull’iPhone le notifiche arrivano solo all’app: in Safari tocca Condividi → Aggiungi alla schermata Home, apri Il Solito Culo da lì e torna qui.',
+    no: 'Questo browser non riceve notifiche. Ti arriva comunque la mail.'
+  };
+  async function apriSebot() {
+    const email = (SB.user() || {}).email || '';
+    const el = sheet(`<div class="sheet-h"><div><h4>Sebot</h4><p>il promemoria della formazione</p></div></div>
+      <div class="sheet-b">
+        <div class="sebot-testa">${SEBOT_ICONA}<p>Prima di ogni giornata Sebot ti ricorda di schierare: una <b>mail il giorno prima alle 9</b>${email ? ' a ' + esc(email) : ''}, e una <b>notifica il giorno prima alle 14</b> e <b>un’ora prima che si blocchino i primi giocatori</b>. Arrivano a tutti, anche a chi ha già schierato.</p></div>
+        <p class="sebot-stato" data-sebot-stato>…</p>
+        ${isAdmin() ? `<div class="sebot-prova"><p class="small muted">Per l’amministratore: una mail e una notifica di prova, solo a te.</p>
+          <button type="button" class="btn" data-sebot-prova>Manda una prova a me</button><p class="small" data-sebot-esito></p></div>` : ''}
+      </div>
+      <div class="sheet-f"><button type="button" class="btn btn-ghost" data-act="close">Chiudi</button><button type="button" class="btn btn-primary" data-sebot-tasto hidden></button></div>`);
+    const stato = el.querySelector('[data-sebot-stato]'), tasto = el.querySelector('[data-sebot-tasto]');
+    let attive = false;
+    const mostra = async () => {
+      const st = pushStato();
+      attive = await sebotAttive();
+      stato.textContent = attive ? SEBOT_TESTI.attive : st === 'ok' ? 'Le notifiche non sono attive su questo dispositivo.' : SEBOT_TESTI[st];
+      tasto.hidden = st !== 'ok';
+      tasto.textContent = attive ? 'Spegni le notifiche' : 'Attiva le notifiche';
+      tasto.classList.toggle('btn-primary', !attive); tasto.classList.toggle('btn-ghost', attive);
+    };
+    await mostra();
+    if (pushStato() === 'ok' && !attive) chiaveSebot().catch(() => {}); // pronta per il tocco
+    tasto.addEventListener('click', async () => {
+      tasto.disabled = true;
+      try {
+        if (attive) { await spegniSebot(); toast('Notifiche di Sebot spente su questo dispositivo'); }
+        else {
+          const r = await iscriviSebot(true);
+          if (r === 'attive') toast('Notifiche di Sebot attive');
+        }
+      } catch (e) { stato.textContent = e && e.message ? e.message : 'Non è andata: riprova.'; tasto.disabled = false; return; }
+      tasto.disabled = false;
+      await mostra();
+    });
+    const pb = el.querySelector('[data-sebot-prova]');
+    if (pb) pb.addEventListener('click', async () => {
+      const out = el.querySelector('[data-sebot-esito]');
+      pb.disabled = true; out.textContent = 'Sebot sta mandando la prova…';
+      try {
+        const r = await SB.fn('sebot', 'azione=prova');
+        const m = r.mail || {}, n = r.notifiche || {};
+        out.textContent = (m.inviata ? 'Mail mandata a ' + m.inviata + '. ' : 'Mail non partita: ' + (m.errore || '?') + ' ')
+          + (n.errore ? 'Notifiche: ' + n.errore : n.dispositivi ? `Notifiche: ${n.inviate} su ${n.dispositivi} ${n.dispositivi === 1 ? 'dispositivo' : 'dispositivi'}.` : 'Nessun tuo dispositivo ha le notifiche attive.');
+      } catch (e) {
+        out.textContent = e && (e.status === 404 || /not.?found/i.test(e.message || '')) ? 'La funzione «sebot» non è pubblicata: vedi supabase/functions/README.md.' : (e && e.message) || 'Prova non riuscita.';
+      }
+      pb.disabled = false;
+    });
+  }
+  document.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-sebot-no]')) { ls.set(SEBOT_NO, '1'); const c = ev.target.closest('.sebot-invito'); if (c) c.remove(); return; }
+    const b = ev.target.closest('[data-sebot-attiva]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const r = await iscriviSebot(true);
+      const c = b.closest('.sebot-invito'); if (c) c.remove();
+      if (r === 'attive') toast('Notifiche di Sebot attive');
+      else if (r === 'bloccate') notice(SEBOT_TESTI.bloccate);
+      else ls.set(SEBOT_NO, '1');
+    } catch (e) { notice(e && e.message ? e.message : 'Non è andata: riprova dal menu, «Notifiche di Sebot».', 'error'); b.disabled = false; }
+  });
 
   // -------------------------------------------------------------------- eventi
   $('#loginForm').addEventListener('submit', async ev => {
@@ -3368,6 +3531,7 @@
     });
   });
   $('#pwdBtn').addEventListener('click', () => { apriMenu(false); Schiera.nuovaPassword(null, { annullabile: true }); });
+  $('#sebotBtn').addEventListener('click', () => { apriMenu(false); apriSebot(); });
   // l'app sul telefono (Android): il browser la propone, noi mettiamo il pulsante nel menu
   let installa = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installa = e; $('#installBtn').hidden = false; });

@@ -753,3 +753,13 @@ a.chip { text-decoration: none; display: inline-block; }
 .lv-sefin { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .lv-sefin .chip { white-space: normal; line-height: 1.1; padding-inline: 6px; text-align: center; }
 .match .t small.lv-pos { display: block; font: 400 12px/1.2 var(--body); color: var(--muted); text-transform: none; }
+
+/* Sebot: il promemoria della formazione */
+.sebot-ico { width: 44px; height: 44px; border-radius: 12px; flex: none; }
+.sebot-testa { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0 4px; }
+.sebot-testa p { margin: 0; }
+.sebot-stato { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(0,0,0,.04)); }
+.sebot-prova { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.sebot-prova p { margin: 0; }
+.sebot-invito { display: flex; gap: 12px; align-items: flex-start; grid-template-columns: none; }
+.sebot-azioni { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }

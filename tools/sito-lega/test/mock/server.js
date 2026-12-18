@@ -155,6 +155,8 @@ const errore = (res, code, message) => json(res, 400, { code, message });
 // tenere solo quelle squadre, come a giornata in corso); NOVOTI = 14 non eseguito
 const voti_live = [], voti_live_meta = [];
 const sim_voti = []; let sim_voti_chiamate = 0;
+// Sebot: una chiave pubblica P-256 vera (65 byte, base64url), come quella che dà la funzione
+const sebot = { iscrizioni: [], prove: 0, chiave: require('crypto').createECDH('prime256v1').generateKeys().toString('base64url') };
 // gli id dei giocatori come li usa il finto Supabase di Schiera (quello delle formazioni salvate)
 const idSchiera = id => { const x = /^pl-team-(.+)-(\d+)$/.exec(id); return !x ? id : x[1] === 'Valerio' ? 'pl-' + x[2] : 'pl-' + x[1] + '-' + x[2]; };
 function caricaVoti(p) {
@@ -294,6 +296,36 @@ http.createServer((req, res) => {
       return json(res, 200, r.updated_at);
     }
     if (p === '/__sim_chiamate') return json(res, 200, sim_voti_chiamate);
+    // ---- Sebot (db/17 e la funzione "sebot"): NOSEBOT = funzione non pubblicata e 17 non
+    // eseguito. GET /__sebot mostra i dispositivi iscritti e le prove chieste
+    if (p === '/__sebot') return json(res, 200, { iscrizioni: sebot.iscrizioni, prove: sebot.prove });
+    if (process.env.NOSEBOT && (p === '/functions/v1/sebot' || p.startsWith('/rest/v1/rpc/sebot_'))) {
+      return json(res, 404, p.startsWith('/functions') ? { code: 'NOT_FOUND', message: 'Requested function was not found' }
+        : { code: 'PGRST202', message: 'Could not find the function in the schema cache' });
+    }
+    if (p === '/functions/v1/sebot') {
+      if (q.azione === 'chiave') return json(res, 200, { chiave: sebot.chiave });
+      if (q.azione === 'prova') {
+        if (!process.env.ADMIN) return json(res, 403, { errore: 'Solo l’amministratore può provare Sebot.' });
+        sebot.prove++;
+        return json(res, 200, { mail: { inviata: 'valerio@test.it' }, notifiche: { dispositivi: sebot.iscrizioni.length, inviate: sebot.iscrizioni.length, tolte: 0, errori: 0 } });
+      }
+      return json(res, 401, { errore: 'Non autorizzato.' });
+    }
+    if (p === '/rest/v1/rpc/sebot_iscrivi') {
+      if (!/^https:\/\//.test(b.p_endpoint || '') || !/^[A-Za-z0-9_-]{80,100}=*$/.test(b.p_p256dh || '') || !/^[A-Za-z0-9_-]{16,32}=*$/.test(b.p_auth || '')) {
+        return json(res, 400, { code: 'P0017', message: 'Iscrizione alle notifiche non valida' });
+      }
+      let r = sebot.iscrizioni.find(x => x.endpoint === b.p_endpoint);
+      if (!r) sebot.iscrizioni.push(r = { id: sebot.iscrizioni.length + 1, endpoint: b.p_endpoint });
+      Object.assign(r, { p256dh: b.p_p256dh, auth: b.p_auth, dispositivo: b.p_dispositivo || r.dispositivo, vista_at: new Date().toISOString() });
+      return json(res, 200, r.id);
+    }
+    if (p === '/rest/v1/rpc/sebot_disiscrivi') {
+      const n = sebot.iscrizioni.length;
+      sebot.iscrizioni = sebot.iscrizioni.filter(x => x.endpoint !== b.p_endpoint);
+      return json(res, 200, n - sebot.iscrizioni.length);
+    }
     // ---- mercato
     if (process.env.NOMERCATO && (p.startsWith('/rest/v1/rpc/mercato_') || (m && ['listone', 'market_ops'].includes(m[1])))) {
       return json(res, 404, m && !p.includes('/rpc/') ? { code: 'PGRST205', message: "Could not find the table 'public." + m[1] + "' in the schema cache" }

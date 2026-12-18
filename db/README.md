@@ -133,6 +133,18 @@ Sono regole di Row Level Security: valgono anche se qualcuno chiama il database 
      vecchie di quell'account. Senza, il sito tiene i voti nel browser. Va eseguito
      dopo `14_voti_live.sql`; si può rieseguire senza perdere i voti. (Il 15 è il
      calcolo della giornata, in attesa.)
+   - `17_sebot.sql` — **Sebot**, il promemoria della formazione: mail il giorno
+     prima della prima partita alle 9, notifica sull'app il giorno prima alle 14 e
+     un'ora prima del primo blocco, a tutti. `push_iscrizioni` (i dispositivi con le
+     notifiche attive, ognuno vede e toglie solo i suoi, con `sebot_iscrivi()` e
+     `sebot_disiscrivi()`), `sebot_invii` (cosa è partito: niente doppioni, al
+     massimo 6 tentativi), `sebot_config` (le chiavi delle notifiche, solo il
+     server), `sebot_programma()` / `sebot_da_inviare()` (le ore, in ora italiana) e
+     la schedulazione ogni 5 minuti verso la funzione `sebot`, che prende indirizzo
+     e parola d'ordine da quella del calendario (`07_cron.sql`). Va eseguito dopo
+     `12_scadenze.sql` e dopo aver pubblicato la funzione: istruzioni in
+     [`supabase/functions/README.md`](../supabase/functions/README.md#sebot). Si
+     può rieseguire.
 3. In **Authentication → Sign In / Providers → Email** togli **Allow new users to sign up**: la chiave `anon` è pubblica, quindi senza questo chiunque potrebbe crearsi un account.
 4. Crea gli account dei partecipanti e collegali alle squadre: vedi
    [Aggiungere i partecipanti](#aggiungere-i-partecipanti) qui sotto.

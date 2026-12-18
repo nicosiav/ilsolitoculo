@@ -1,0 +1,7 @@
+{
+  "name": "sebot-prova",
+  "private": true,
+  "type": "module",
+  "description": "Prova della funzione sebot (vedi prova.mjs)",
+  "dependencies": { "http_ece": "^1.2.0", "pg": "^8.13.0" }
+}

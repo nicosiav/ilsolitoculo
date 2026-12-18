@@ -206,6 +206,31 @@ Le regole sono in `src/simula.js`; rifatte sulle 13 giornate giocate del 2026/27
 danno gli stessi totali e gli stessi gol del file in tutte le 104 righe; voto +
 bonus sull'Excel della 15ª di Serie A ridà i 166 fantavoti del file di lega della 13ª.
 
+## Sebot, il promemoria della formazione
+
+Prima di ogni giornata **Sebot** manda a tutti una mail il giorno prima della prima
+partita alle 9 e una notifica sull'app il giorno prima alle 14 e un'ora prima che si
+blocchino i primi giocatori (server: `db/17_sebot.sql` e la funzione
+[`sebot`](../../supabase/functions/README.md#sebot)). Sul sito:
+
+- menu → **Notifiche di Sebot**: dice cosa arriva e quando, se le notifiche sono
+  attive su questo dispositivo, e le accende o le spegne. Se non si può spiega
+  perché: notifiche bloccate nelle impostazioni, iPhone senza l'app sulla schermata
+  Home (lì le notifiche arrivano solo all'app), browser senza notifiche. Per
+  l'amministratore c'è **Manda una prova a me** (una mail e una notifica solo a lui,
+  con l'esito);
+- nell'app installata, in Home, l'invito «Attiva le notifiche / Non ora» finché non
+  si risponde;
+- l'iscrizione usa la chiave pubblica che dà la funzione (`?azione=chiave`) e si
+  salva con `sebot_iscrivi()`; a ogni ingresso chi le ha attivate le rinnova in
+  silenzio (chiave nuova, iscrizione scaduta, telefono passato a un altro account);
+- `src/sw.js` mostra la notifica (titolo «Sebot», icona del robot) e al tocco apre
+  Schiera, o ci riporta il sito se è già aperto.
+
+Le icone di Sebot sono `src/sebot.svg` (a colori) e `src/sebot-badge.svg` (la sagoma
+per la barra delle notifiche di Android): `python3 tools/sito-lega/sebot_icone.py`
+ne ricava `docs/icons/sebot-192.png` e `sebot-badge-96.png`, che usano anche le mail.
+
 ## Ogni settimana: carica la giornata
 
 L'amministratore apre il menu in alto a destra → **Carica la giornata** e sceglie
@@ -247,7 +272,7 @@ sezioni restano vuote finché le tabelle non ci sono.
 - `src/simula.js` — il calcolo di una partita come nel file di giornata (fantavoto da voto ed eventi, sostituzioni, fattore campo, bonus modulo, gol e casi particolari), per la simulazione; funzioni pure, provate da `test/simula.test.js`.
 - `src/coppe.js` — classifica parallela della Coppa (punti densi e spareggio del regolamento), quarti e primo turno dei playoff, per «Se finisse così»; funzioni pure, provate da `test/coppe.test.js`.
 - Schiera arriva da `tools/schiera-formazione/src/` (`ui.html`, `ui.css`, `ui.js`): `build.py` la mette al posto del segnaposto in `src/index.html` e ne chiude lo stile sotto `.sch`, così non tocca il resto del sito.
-- `src/manifest.webmanifest`, `src/sw.js` — il sito come app installabile (il service worker non tiene niente in cache).
+- `src/manifest.webmanifest`, `src/sw.js` — il sito come app installabile (il service worker non tiene niente in cache) e le notifiche di Sebot; `test/sw.test.js` prova notifica e tocco.
 - `src/logo.svg` — il marchio della lega (il "colpo di culo"). `build.py` lo mette
   nell'intestazione e lo usa come favicon; `icons/make_icons.py` ne ricava le PNG
   in `docs/icons/` (favicon, icone dell'app e icona per la schermata Home dell'iPhone). Se cambi il
@@ -268,6 +293,7 @@ python3 tools/sito-lega/test/mock/fantacalcio_finto.py /tmp/fc_stats.xlsx    # u
 node tools/sito-lega/test/calcoli.test.js "giornata.xls" /tmp/fc_stats.xlsx
 node tools/sito-lega/test/simula.test.js              # le regole, su casi inventati
 node tools/sito-lega/test/coppe.test.js               # classifica della Coppa, quarti, playoff (GIORNATA=… per il confronto con il file)
+node tools/sito-lega/test/sw.test.js                  # il service worker: notifiche di Sebot
 # con i dati veri (non nella repo): le giornate giocate e l'Excel dei voti di Fantacalcio.it
 STORICO=/tmp/storico.json VOTI=Voti_Fantacalcio_..._Giornata_15.xlsx GIORNATA="13 Campionato - Tredicesima Giornata.xls" \
   node tools/sito-lega/test/simula.test.js
