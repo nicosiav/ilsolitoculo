@@ -4,7 +4,7 @@
   "description": "La lega Il Solito Culo: schiera la formazione, rose, calendario, classifiche e statistiche.",
   "lang": "it",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./?v=2",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
@@ -16,6 +16,6 @@
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Schiera la formazione", "short_name": "Schiera", "url": "./#/schiera", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Schiera la formazione", "short_name": "Schiera", "url": "./?v=2#/schiera", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
