@@ -93,10 +93,13 @@ if(process.env.PREV) state.prev={matchday:5,module:'3-5-2',bench_free:true,updat
 function altraDi(nome){
   const tid='team-'+nome;
   if(state.altre[tid]) return state.altre[tid];
-  if(!['Sebi','Massimo'].includes(nome)) return null;
+  if(!['Sebi','Massimo'].includes(nome) && !(process.env.TUTTE && rose[nome])) return null;
   const r=squadra(nome), per=k=>r.filter(x=>x.role===k);
-  const ord=[...per('P').slice(0,1),...per('D').slice(0,4),...per('C').slice(0,3),...per('A').slice(0,3),...per('P').slice(1,2),...per('D').slice(4,6),...per('C').slice(3,5),...per('A').slice(3,5)];
-  return {id:'ln-'+nome,team_id:tid,module:'4-3-3',bench_free:false,updated_at:new Date(now-(nome==='Sebi'?1:5)*H).toISOString(),
+  // TUTTE: ogni squadra ha la sua formazione, con moduli diversi (per le anteprime della diretta)
+  const MOD={Sebi:'4-3-3',Massimo:'4-3-3',Giuseppe:'3-4-3',Giovanni:'4-4-2',Colombrita:'3-5-2',MarcoI:'4-5-1',MarcoII:'4-3-3'};
+  const mod=MOD[nome]||'4-4-2', [nd,nc,na]=mod.split('-').map(Number);
+  const ord=[...per('P').slice(0,1),...per('D').slice(0,nd),...per('C').slice(0,nc),...per('A').slice(0,na),...per('P').slice(1,2),...per('D').slice(nd,nd+2),...per('C').slice(nc,nc+2),...per('A').slice(na,na+2)];
+  return {id:'ln-'+nome,team_id:tid,module:mod,bench_free:false,updated_at:new Date(now-(nome==='Sebi'?1:5)*H).toISOString(),
     lineup_slots:ord.map((x,i)=>({pos:i+1,player_id:x.id}))};
 }
 
@@ -137,11 +140,14 @@ function gestisci(req,res,p,q,b){
       // Valerio (quella salvata qui), Sebi e Massimo; le altre squadre non hanno ancora schierato
       if(!q.team_id && sel.includes('players(') && String(q.matchday||'')==='eq.'+MD){
         const pl=x=>({name:x.name,role:x.role,club:x.club||null,slot:x.slot});
-        const conGiocatori=l=>Object.assign({},l,{lineup_slots:l.lineup_slots.map(s=>({pos:s.pos,players:pl(tutti.get(s.player_id)||{})}))});
+        const conGiocatori=l=>Object.assign({},l,{lineup_slots:l.lineup_slots.map(s=>({pos:s.pos,player_id:s.player_id,players:pl(tutti.get(s.player_id)||{})}))});
         const out=[];
         if(state.lineup) out.push({id:'ln1',team_id:TEAM.id,module:state.lineup.module,updated_at:state.lineup.updated_at,
-          lineup_slots:state.lineup.lineup_slots.map(s=>({pos:s.pos,players:pl(byId.get(s.player_id)||{})}))});
-        if(!process.env.SOLO_MIA){ out.push(conGiocatori(altraDi('Sebi'))); out.push(conGiocatori(altraDi('Massimo'))); }
+          lineup_slots:state.lineup.lineup_slots.map(s=>({pos:s.pos,player_id:s.player_id,players:pl(byId.get(s.player_id)||{})}))});
+        if(!process.env.SOLO_MIA){
+          const altre=process.env.TUTTE?Object.keys(rose).filter(n=>'team-'+n!==TEAM.id):['Sebi','Massimo'];
+          altre.forEach(n=>{ const l=altraDi(n); if(l) out.push(conGiocatori(l)); });
+        }
         return json(res,200,out);
       }
       if(sel.includes('teams(')){           // formazioni di tutta la lega

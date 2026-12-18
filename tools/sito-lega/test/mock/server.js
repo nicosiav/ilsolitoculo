@@ -150,7 +150,30 @@ const RUOLI_PL = { T: 'giocatori', P: 'portieri', D: 'difensori', C: 'centrocamp
 const nomeSq = id => (teams.find(t => t.id === id) || {}).name;
 const errore = (res, code, message) => json(res, 400, { code, message });
 
-const TAB = { teams, rounds, matches, round_teams, standings, team_season, scorers, roster_costs, players, player_votes, player_stats, albo, fc_stats, fc_stats_meta, listone, market_ops, rosa_limiti };
+// voti provvisori della giornata (db/14): l'amministratore li carica dall'Excel dei voti di
+// Fantacalcio.it. VOTI=file.xlsx per partire già carichi (VOTI_SQUADRE=Atalanta,Bologna… per
+// tenere solo quelle squadre, come a giornata in corso); NOVOTI = 14 non eseguito
+const voti_live = [], voti_live_meta = [];
+const sim_voti = []; let sim_voti_chiamate = 0;
+// gli id dei giocatori come li usa il finto Supabase di Schiera (quello delle formazioni salvate)
+const idSchiera = id => { const x = /^pl-team-(.+)-(\d+)$/.exec(id); return !x ? id : x[1] === 'Valerio' ? 'pl-' + x[2] : 'pl-' + x[1] + '-' + x[2]; };
+function caricaVoti(p) {
+  voti_live.length = 0; voti_live_meta.length = 0;
+  (p.righe || []).filter(x => x.player_id).forEach(x => voti_live.push(Object.assign({}, x, { matchday: p.matchday, player_id: idSchiera(x.player_id) })));
+  voti_live_meta.push({ matchday: p.matchday, caricati_at: new Date().toISOString(), file: p.file, giornata_file: p.giornata, squadre: p.squadre, righe: voti_live.length });
+}
+if (process.env.VOTI) {
+  const F = require('../../src/fantacalcio.js'), Sim = require('../../src/simula.js');
+  F.leggiVoti(new Uint8Array(fs.readFileSync(process.env.VOTI)), path.basename(process.env.VOTI)).then(v => {
+    const tieni = process.env.VOTI_SQUADRE ? process.env.VOTI_SQUADRE.split(',') : v.squadre;
+    const righe = v.righe.filter(x => tieni.includes(x.squadra));
+    const { trovati } = F.abbina(players.filter(x => x.slot != null).map(x => ({ id: x.id, name: x.name, role: x.role })), righe);
+    caricaVoti({ matchday: +(process.env.MD || 7), file: path.basename(process.env.VOTI), giornata: v.giornata, squadre: tieni,
+      righe: [...trovati].map(([id, x]) => Object.assign({}, x, { player_id: id, club: x.squadra, fantavoto: Sim.fantavoto(x) })) });
+  });
+}
+
+const TAB = { teams, rounds, matches, round_teams, standings, team_season, scorers, roster_costs, players, player_votes, player_stats, albo, fc_stats, fc_stats_meta, listone, market_ops, rosa_limiti, voti_live, voti_live_meta };
 
 // filtri PostgREST minimi: eq, lt, is, in
 function filtra(righe, q) {
@@ -230,6 +253,47 @@ http.createServer((req, res) => {
     if (m && process.env.NOFC && ['fc_stats', 'fc_stats_meta'].includes(m[1])) {
       return json(res, 404, { code: 'PGRST205', message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
     }
+    // ---- voti della giornata (db/14)
+    if (process.env.NOVOTI && (['/rest/v1/rpc/import_voti_live', '/rest/v1/rpc/svuota_voti_live'].includes(p) || (m && ['voti_live', 'voti_live_meta'].includes(m[1])))) {
+      return json(res, 404, m && !p.includes('/rpc/') ? { code: 'PGRST205', message: "Could not find the table 'public." + m[1] + "' in the schema cache" }
+        : { code: 'PGRST202', message: 'Could not find the function in the schema cache' });
+    }
+    if (p === '/rest/v1/rpc/import_voti_live') {
+      if (!process.env.ADMIN) return json(res, 400, { code: 'P0005', message: "Solo l'amministratore può caricare i voti" });
+      if (!(b.p.squadre || []).length) return json(res, 400, { code: 'P0006', message: 'Nel file non ci sono partite' });
+      caricaVoti(b.p);
+      fs.writeFileSync('/tmp/import_voti.json', JSON.stringify({ matchday: b.p.matchday, file: b.p.file, giornata: b.p.giornata,
+        squadre: b.p.squadre.length, righe: (b.p.righe || []).length, voti: (b.p.righe || []).map(x => [x.nome, x.ruolo, x.voto, x.fantavoto, x.ufficio]) }));
+      return json(res, 200, { matchday: b.p.matchday, righe: voti_live.length, squadre: b.p.squadre.length, caricati_at: new Date().toISOString() });
+    }
+    if (p === '/rest/v1/rpc/svuota_voti_live') {
+      if (!process.env.ADMIN) return json(res, 400, { code: 'P0005', message: "Solo l'amministratore può togliere i voti" });
+      voti_live.length = 0; voti_live_meta.length = 0;
+      return json(res, 200, null);
+    }
+    // ---- voti scritti in Simula, legati all'account (db/16): qui c'è un solo utente.
+    // NOSIM16 = 16 non eseguito; GET /__sim_voti li mostra alle prove
+    if (process.env.NOSIM16 && (p === '/rest/v1/rpc/salva_sim_voti' || (m && m[1] === 'sim_voti'))) {
+      return json(res, 404, m ? { code: 'PGRST205', message: "Could not find the table 'public.sim_voti' in the schema cache" }
+        : { code: 'PGRST202', message: 'Could not find the function public.salva_sim_voti in the schema cache' });
+    }
+    if (p === '/__sim_voti') return json(res, 200, sim_voti);
+    if (m && m[1] === 'sim_voti') {
+      const md = +String(q.matchday || '').replace('eq.', '');
+      return json(res, 200, sim_voti.filter(x => !md || x.matchday === md).map(x => ({ matchday: x.matchday, dati: x.dati, updated_at: x.updated_at })));
+    }
+    if (p === '/rest/v1/rpc/salva_sim_voti') {
+      const md = +b.p_matchday, d = b.p_dati || {};
+      if (!(md >= 1 && md <= 38) || typeof d !== 'object') return json(res, 400, { code: 'P0016', message: 'Voti non validi' });
+      let r = sim_voti.find(x => x.matchday === md);
+      if (!r) sim_voti.push(r = { matchday: md });
+      r.dati = { voti: d.voti || {}, campo: d.campo || {} };
+      r.updated_at = new Date().toISOString().replace('Z', '123+00:00');
+      for (let i = sim_voti.length - 1; i >= 0; i--) if (sim_voti[i].matchday < md - 2) sim_voti.splice(i, 1);
+      sim_voti_chiamate++;
+      return json(res, 200, r.updated_at);
+    }
+    if (p === '/__sim_chiamate') return json(res, 200, sim_voti_chiamate);
     // ---- mercato
     if (process.env.NOMERCATO && (p.startsWith('/rest/v1/rpc/mercato_') || (m && ['listone', 'market_ops'].includes(m[1])))) {
       return json(res, 404, m && !p.includes('/rpc/') ? { code: 'PGRST205', message: "Could not find the table 'public." + m[1] + "' in the schema cache" }

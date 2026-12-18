@@ -15,6 +15,7 @@
         <button type="button" id="tutteBtn">Scarica tutte le formazioni</button>
         <button type="button" id="admFormBtn">Modifica una formazione</button>
         <button type="button" id="scadBtn">Scadenza delle formazioni</button>
+        <button type="button" id="votiBtn">Carica i voti della giornata</button>
         <button type="button" id="fcBtn">Carica le medie di Fantacalcio.it</button>
         <button type="button" id="rosterBtn">Aggiorna le rose da un .xls</button>
         <button type="button" id="calBtn">Aggiorna il calendario di Serie A</button>
@@ -30,6 +31,7 @@
   </header>
 
   <a class="schiera-big" id="schieraBig" href="#/schiera" hidden></a>
+  <div class="live-box" id="liveBox" hidden></div>
   <nav class="tabbar" id="nav" aria-label="Sezioni" hidden></nav>
 
   <section class="card login" id="loginCard" hidden>
@@ -55,4 +57,5 @@
 </div>
 <div id="layer"></div>
 <input type="file" id="roundFile" accept=".xls,application/vnd.ms-excel" hidden>
+<input type="file" id="votiFile" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
 <input type="file" id="fcFile" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>

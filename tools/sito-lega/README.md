@@ -140,6 +140,72 @@ allineano e il sito segnala le rose diverse fra file e sito.
 Senza `13_mercato_operazioni.sql` il sito mostra le operazioni già fatte e chiede
 di eseguirlo per farne di nuove.
 
+## Simulazione della giornata in corso
+
+Durante il turno, in **Giornata → Partite** ogni partita della giornata in corso ha
+il pulsante **Simula** (ci si arriva anche da «Simula la tua partita» in Home e
+da «Simula la partita» in Schiera). Si vedono le due formazioni salvate, una per
+volta; per ogni giocatore che non ha ancora un voto ufficiale si scrive il
+fantavoto (voto più bonus e malus) oppure «s.v.» se non gioca; chi resta vuoto
+prende il **6 politico**. **Simula punteggio** fa il calcolo come il file di
+giornata: sostituzioni (al massimo 5, P 1 · D 3 · C 3 · A 2, nell'ordine della
+panchina e poi della panchina extra; il primo titolare non sostituibile prende 3
+d'ufficio, gli altri 0), fattore campo (+2 a chi gioca in casa, con un interruttore
+per toglierlo), bonus modulo dato all'avversario (3-4-3 +1,5 · 4-3-3 +1 · 3-5-2
++0,5 · 4-4-2 0 · 5-3-2 −0,5 · 4-5-1 −1 · 5-4-1 −1,5), gol (66 = 1, poi uno ogni 6
+punti) e i casi particolari (sotto i 60, 0-0 con 6 punti di scarto, pari con 4
+punti di scarto: un gol in più, al massimo uno). I voti scritti si salvano
+sull'account di chi simula (tabella `sim_voti` di
+[`db/16_simula_voti.sql`](../../db/16_simula_voti.sql)): li ritrova su ogni
+telefono o computer con cui entra e nessun altro li vede. Il sito ne tiene una copia
+nel browser, così il calcolo è immediato: ogni modifica va subito nella copia e nel
+database dopo un attimo (una chiamata sola per una serie di voti scritti di fila).
+All'apertura, e quando si torna sulla pagina, vince la versione più recente tra
+quella del database (magari scritta da un altro dispositivo) e quella del browser; i
+voti rimasti nel browser da prima di 16 si caricano sull'account al primo accesso.
+La copia nel browser è per account, quindi chi entra dopo sullo stesso telefono non
+vede i voti dell'altro. Senza 16 (o se il database non risponde) i voti restano nel
+browser, come prima, e il sito lo dice.
+
+I **voti ufficiali** li carica l'amministratore: menu → **Carica i voti della
+giornata**, con l'Excel scaricato a mano dalla pagina dei voti di Fantacalcio.it
+(pulsante «Scarica»; niente download automatici, come per le medie). Il sito legge
+il foglio «Fantacalcio» (i voti della redazione, quelli della lega), abbina i
+giocatori alle rose squadra di Serie A per squadra e calcola il fantavoto con i
+bonus della lega: gol +3 (anche su rigore, colonna Rf), assist +1, ammonizione
+−0,5, espulsione −1, rigore sbagliato −3, autogol −2; per il portiere −1 a gol
+subito, rigore parato +3, porta inviolata +0,5. Un «6*» è senza voto. Le squadre
+di Serie A presenti nel file hanno giocato: chi è in rosa in una di quelle squadre
+e non ha una riga è senza voto (e scatta la sostituzione). Si può ricaricare a ogni
+partita; il caricamento sostituisce il precedente e si può togliere. Serve
+[`db/14_voti_live.sql`](../../db/14_voti_live.sql); senza, la simulazione va con i
+soli voti scritti a mano.
+
+### La sezione Simula
+
+Per tutta la giornata in corso c'è la sezione **Simula** (`#/simula`; al telefono in
+Altro, sul computer nella barra): la tua partita, le altre col risultato simulato e
+«Se finisse così» con quattro schede, Campionato, Coppa di Lega (totale con il
+punteggio della giornata), Coppa (classifica parallela e quarti) e Playoff (primo
+turno). Il calcolo usa i voti ufficiali se l'amministratore li ha caricati, poi i
+voti scritti da chi guarda, poi il 6 politico; un voto scritto vale subito
+dappertutto e resta sull'account per la giornata. Le partite senza nessun voto non
+spostano le classifiche; i gol reali contano solo i voti ufficiali; i crediti sono
+quelli di adesso. Dal primo fischio la sezione prende risalto: il riquadro verde
+della Home mostra la tua partita (sotto, la striscia per Schiera con il conto alla
+rovescia, gialla se la formazione non è salvata), Giornata → Partite apre sulla
+giornata in corso, Schiera ha la scheda **La sfida** accanto alla formazione e al
+telefono un pulsante fisso porta a Simula (scivola via scorrendo verso il basso).
+Il pallino rosso c'è solo con i voti ufficiali. Con `?sim=0` nell'indirizzo si
+torna alla sola simulazione della partita. La classifica parallela della Coppa è in
+`src/coppe.js` (provata da `test/coppe.test.js`: con il file della 13ª dà gli
+stessi punti del foglio COPPA); il regolamento delle coppe è nel progetto
+(`claude/sito-lega/regolamento-coppe.md`).
+
+Le regole sono in `src/simula.js`; rifatte sulle 13 giornate giocate del 2026/27
+danno gli stessi totali e gli stessi gol del file in tutte le 104 righe; voto +
+bonus sull'Excel della 15ª di Serie A ridà i 166 fantavoti del file di lega della 13ª.
+
 ## Ogni settimana: carica la giornata
 
 L'amministratore apre il menu in alto a destra → **Carica la giornata** e sceglie
@@ -177,7 +243,9 @@ sezioni restano vuote finché le tabelle non ci sono.
 - `src/index.html`, `src/app.css`, `src/app.js` — il sito.
 - `src/giornata.js` — lettura del file .xls di giornata (tutti i fogli).
 - `src/calcoli.js` — formazione ideale, punti per reparto, serie, record, distribuzione dei punteggi, posizioni nel tempo (funzioni pure, provate da `test/calcoli.test.js`).
-- `src/fantacalcio.js` — lettura dell'Excel delle statistiche di Fantacalcio.it (`.xlsx` senza librerie, `.xls` con il motore di Schiera) e abbinamento alle rose.
+- `src/fantacalcio.js` — lettura degli Excel di Fantacalcio.it (statistiche di Serie A e voti di una giornata; `.xlsx` senza librerie, `.xls` con il motore di Schiera) e abbinamento alle rose.
+- `src/simula.js` — il calcolo di una partita come nel file di giornata (fantavoto da voto ed eventi, sostituzioni, fattore campo, bonus modulo, gol e casi particolari), per la simulazione; funzioni pure, provate da `test/simula.test.js`.
+- `src/coppe.js` — classifica parallela della Coppa (punti densi e spareggio del regolamento), quarti e primo turno dei playoff, per «Se finisse così»; funzioni pure, provate da `test/coppe.test.js`.
 - Schiera arriva da `tools/schiera-formazione/src/` (`ui.html`, `ui.css`, `ui.js`): `build.py` la mette al posto del segnaposto in `src/index.html` e ne chiude lo stile sotto `.sch`, così non tocca il resto del sito.
 - `src/manifest.webmanifest`, `src/sw.js` — il sito come app installabile (il service worker non tiene niente in cache).
 - `src/logo.svg` — il marchio della lega (il "colpo di culo"). `build.py` lo mette
@@ -198,4 +266,17 @@ vero: vedi [`test/mock/`](test/mock/README.md). I calcoli si provano anche da so
 ```bash
 python3 tools/sito-lega/test/mock/fantacalcio_finto.py /tmp/fc_stats.xlsx    # un Excel di Fantacalcio.it finto
 node tools/sito-lega/test/calcoli.test.js "giornata.xls" /tmp/fc_stats.xlsx
+node tools/sito-lega/test/simula.test.js              # le regole, su casi inventati
+node tools/sito-lega/test/coppe.test.js               # classifica della Coppa, quarti, playoff (GIORNATA=… per il confronto con il file)
+# con i dati veri (non nella repo): le giornate giocate e l'Excel dei voti di Fantacalcio.it
+STORICO=/tmp/storico.json VOTI=Voti_Fantacalcio_..._Giornata_15.xlsx GIORNATA="13 Campionato - Tredicesima Giornata.xls" \
+  node tools/sito-lega/test/simula.test.js
 ```
+
+`storico.json` sono le formazioni delle giornate giocate con i fantavoti, una riga
+per squadra e giornata: `[{round, squadra, casa, modulo, avversario, totale,
+gol_fatti, gol_subiti, slots: [{pos, ruolo, fantavoto}]}]` (fantavoto `null` = senza
+voto). Si ricava dal database con `round_teams` (formazione, modulo, totale, gol) e
+`player_votes` (ruolo e fantavoto di ognuno, anche dei panchinari non entrati);
+`VOTI` e `GIORNATA` devono essere della stessa giornata (la 15ª di Serie A è la 13ª
+della lega).

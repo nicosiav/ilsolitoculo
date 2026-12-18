@@ -30,7 +30,28 @@ motore; elenco da riportare, annullamento con il modello che torna com'era; file
 di giornata che non contiene ancora l'operazione), il mercato visto da chi gioca e
 il database senza `11_mercato.sql`, la formazione «da rifare» (giocatore
 svincolato: avviso e stato in Schiera, pallino, riquadro verde, Formazioni; dopo
-un nuovo salvataggio torna «salvata»). `SOLO=13,14` fa girare solo quegli scenari.
+un nuovo salvataggio torna «salvata»), la simulazione della giornata in corso (19:
+voti ufficiali già caricati per alcune squadre di Serie A, fantavoto scritto, s.v.,
+valore sbagliato, Simula punteggio ricalcolato dalla pagina, fattore campo tolto,
+voti che restano dopo il ricaricamento, Azzera, Home, Giornata e Schiera; 20:
+l'amministratore carica l'Excel dei voti e lo toglie; 21: database senza
+`14_voti_live.sql`; 22: posto vuoto da svincolato; 19 gira con `?sim=0`, la sola
+simulazione della partita), la sezione Simula (23: giornata cominciata con i voti
+ufficiali di 8 squadre di Serie A, riquadro verde, pulsante che scivola via
+scorrendo, «Se finisse così» con Coppa e playoff, voti scritti che cambiano il
+risultato e restano dopo il ricaricamento, La sfida in Schiera con il giocatore
+toccato, «Toglili», `?sim=0`; 24: prima del fischio), i voti scritti legati
+all'account (25: scritti al telefono e ritrovati su un altro dispositivo con lo
+stesso account, fattore campo compreso; tolti da lì, spariscono anche al telefono
+tornando sulla pagina; i voti rimasti nel browser da prima caricati sull'account al
+primo accesso; 26: database senza `16_simula_voti.sql`, voti nel browser come
+prima). `SOLO=13,14` fa girare solo quegli scenari.
+
+Le prove della simulazione (19–22) vogliono la giornata in corso di Serie A con
+`MD` (con il file della 13ª: `MD=16`, già nello scenario) e l'Excel dei voti di
+una giornata scaricato da Fantacalcio.it in `VOTI_XLSX` (non è nella repo). Gli
+scenari 9, 11 (senza `FC` impostato), 13, 16 e 17 contano su nomi e numeri del file
+della 3ª giornata: con un altro file si fermano su quelli.
 
 Prima di lanciarle serve l'Excel finto di Fantacalcio.it:
 
@@ -59,6 +80,9 @@ le rose da `/tmp/rose.json` e il modello per l'export da `FORMAZIONI`.
 | `NOMERCATO` | il database senza `db/11_mercato.sql` (svincolati e operazioni) |
 | `VUOTO` | con `PRELOAD`: il giocatore al posto 5 della formazione di Valerio è stato svincolato (posto vuoto, formazione «da rifare») |
 | `FORMAZIONI` | il modello .xls delle formazioni; dopo un'operazione di mercato il sito lo ricarica aggiornato (copia in `/tmp/modello_mercato.xls`) |
+| `VOTI` | l'Excel dei voti di una giornata di Fantacalcio.it già caricato nei voti provvisori (`VOTI_SQUADRE=Atalanta,Bologna…` per tenere solo quelle squadre, come a giornata in corso) |
+| `NOVOTI` | il database senza `db/14_voti_live.sql` |
+| `NOSIM16` | il database senza `db/16_simula_voti.sql` (i voti scritti in Simula restano nel browser); `GET /__sim_voti` mostra quelli salvati |
 | `NOSTORICO` | solo la giornata del file (di solito le giornate prima hanno voti e formazioni inventati, sempre uguali, per le statistiche) |
 
 ## Schermate per la guida
